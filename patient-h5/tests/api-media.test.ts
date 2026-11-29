@@ -19,7 +19,7 @@ beforeEach(() => fetchMock.mockReset());
 afterEach(() => vi.restoreAllMocks());
 
 describe('uploadRecordMedia', () => {
-  it('COS 模式：预签名直传后回调 uploaded，不经过应用服务器上传字节', async () => {
+  it('显式开启直传时：预签名直传后回调 uploaded', async () => {
     fetchMock
       .mockResolvedValueOnce(
         json(201, {
@@ -42,6 +42,7 @@ describe('uploadRecordMedia', () => {
       blob: new Blob(['webm'], { type: 'video/webm' }),
       contentType: 'video/webm',
       durationMs: 8000,
+      directUpload: true,
     });
 
     expect(result).toEqual({ mediaId: 'med_1', mode: 'cos' });
@@ -53,10 +54,8 @@ describe('uploadRecordMedia', () => {
     expect(String(fetchMock.mock.calls[2]![0])).toBe('/zhiban/h5/media/med_1/uploaded');
   });
 
-  it('本地存储：返回 mode=server 时走 multipart，并带上时长', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(200, { mode: 'server' }))
-      .mockResolvedValueOnce(json(201, { mediaId: 'med_2' }));
+  it('默认走同源 multipart（企微 webview 直传 COS 不稳定），并带上时长', async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { mediaId: 'med_2' }));
 
     const result = await uploadRecordMedia({
       recordId: 'rec_1',
@@ -67,7 +66,8 @@ describe('uploadRecordMedia', () => {
     });
 
     expect(result).toEqual({ mediaId: 'med_2', mode: 'server' });
-    const multipart = fetchMock.mock.calls[1]!;
+    expect(fetchMock.mock.calls[0]![0]).not.toContain('/media/presign');
+    const multipart = fetchMock.mock.calls[0]!;
     expect(String(multipart[0])).toBe(
       '/zhiban/h5/records/rec_1/media?kind=audio&durationMs=12000',
     );
@@ -92,6 +92,7 @@ describe('uploadRecordMedia', () => {
         blob: new Blob(['x']),
         contentType: 'video/webm',
         durationMs: 1000,
+        directUpload: true,
       }),
     ).rejects.toThrow(/上传失败/);
   });
