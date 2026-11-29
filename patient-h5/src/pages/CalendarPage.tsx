@@ -79,6 +79,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
   /** week：一周条；month：整月展开 */
   const [expanded, setExpanded] = useState(false);
   const [previewMedia, setPreviewMedia] = useState<RecordMediaView | null>(null);
+  const [previewBroken, setPreviewBroken] = useState(false);
 
   useEffect(() => {
     fetchMe()
@@ -344,7 +345,10 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
                           type="button"
                           className="meal-card__thumb meal-card__thumb--play"
                           aria-label="播放这餐的视频或语音"
-                          onClick={() => setPreviewMedia(thumb)}
+                          onClick={() => {
+                            setPreviewBroken(false);
+                            setPreviewMedia(thumb);
+                          }}
                         >
                           <span aria-hidden="true">▶</span>
                           <span>{thumb.kind === 'video' ? '视频' : '语音'}</span>
@@ -464,7 +468,22 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
       {previewMedia && (
         <Sheet open onClose={() => setPreviewMedia(null)} label="这餐的记录">
           {previewMedia.kind === 'video' ? (
-            <video className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}`} controls playsInline autoPlay />
+            previewBroken ? (
+              <div className="capture-card__video-fallback">
+                <span className="capture-card__video-emoji" aria-hidden="true">🎬</span>
+                <strong>这台设备无法播放这种视频格式</strong>
+                <span className="muted">视频已保存，可以在控制台查看；下面是转写内容。</span>
+              </div>
+            ) : (
+              <video
+                className="meal-preview"
+                src={`/zhiban/h5/media/${previewMedia.id}`}
+                controls
+                playsInline
+                autoPlay
+                onError={() => setPreviewBroken(true)}
+              />
+            )
           ) : (
             <audio className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}`} controls autoPlay />
           )}
