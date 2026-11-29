@@ -1,119 +1,361 @@
-/* 控制台外壳：左轨导航、顶栏与页脚 */
-.console-layout.ant-pro-layout {
+/* 控制台外壳：深色左轨 + 浅色内容区，滑动选中指示器 + 折叠 + 手风琴分组 */
+.console-shell {
+  --sider-width: 248px;
+  --sider-width-collapsed: 76px;
+  --sider-bg: #0b2529;
+  --sider-bg-deep: #081d21;
+  --sider-ink: rgba(226, 242, 240, 0.72);
+  --sider-ink-strong: #f2fbf9;
+  --sider-muted: rgba(148, 190, 186, 0.62);
+  --sider-line: rgba(255, 255, 255, 0.08);
+  --sider-accent: #2dd4bf;
+
+  display: flex;
   min-height: 100vh;
   background: var(--zb-bg);
 }
 
-.console-layout .ant-pro-layout-bg-list {
+/* ---- 左轨 ---- */
+.console-sider {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--sider-width);
+  height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(45, 212, 191, 0.14), transparent 58%),
+    linear-gradient(180deg, var(--sider-bg) 0%, var(--sider-bg-deep) 100%);
+  border-right: 1px solid rgba(4, 18, 21, 0.6);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.03);
+  transition: width 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.console-shell.is-collapsed .console-sider {
+  width: var(--sider-width-collapsed);
+}
+
+.console-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 64px;
+  padding: 0 22px;
+  overflow: hidden;
+}
+
+.console-brand img {
+  display: block;
+  width: auto;
+  height: 26px;
+  /* 原图是深色 wordmark，反白后才能压在深色导航上 */
+  filter: brightness(0) invert(1);
+  opacity: 0.94;
+}
+
+.console-shell.is-collapsed .console-brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.console-shell.is-collapsed .console-brand img {
   display: none;
 }
 
-/* ---- 左轨 ---- */
-.console-layout .ant-layout-sider,
-.console-layout .ant-pro-sider {
-  background: var(--zb-surface);
-  border-right: 1px solid var(--zb-line);
+/* 折叠态 wordmark 缩到 34px 不可读，换成品格一致的品牌字标 */
+.console-shell.is-collapsed .console-brand::after {
+  content: '知';
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  background: linear-gradient(135deg, #0f766e 0%, #2dd4bf 100%);
+  border-radius: 10px;
+  box-shadow: 0 6px 16px rgba(45, 212, 191, 0.22);
 }
 
-.console-layout .ant-pro-sider-logo {
-  height: 64px;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--zb-line);
-}
-
-.console-layout .ant-pro-sider-logo img,
-.console-layout .console-brand img {
-  display: block;
-  width: auto;
-  height: 29px;
-}
-
-.console-layout .console-brand {
+.sider-collapse {
   display: flex;
+  flex: none;
   align-items: center;
-  height: 100%;
-  min-width: 0;
-}
-
-/* ProLayout 已把菜单包在可滚动容器里，这里只负责间距，不要再叠一层滚动。 */
-.console-layout .ant-pro-sider-menu {
-  padding: 12px 10px 8px;
-}
-
-.console-layout .ant-menu {
+  justify-content: flex-end;
+  width: 100%;
+  height: 30px;
+  margin: 0 0 6px;
+  padding: 0 20px;
+  color: var(--sider-muted);
   font-size: 13px;
   background: transparent;
-  border-inline-end: 0 !important;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.16s ease;
 }
 
-.console-layout .ant-menu-item,
-.console-layout .ant-menu-submenu-title {
+.sider-collapse:hover {
+  color: var(--sider-ink-strong);
+}
+
+.console-shell.is-collapsed .sider-collapse {
+  justify-content: center;
+  padding: 0;
+}
+
+/* 导航本身滚动，指示器跟着内容一起滚，不会和选中项错位 */
+.console-nav {
   position: relative;
-  height: 36px;
-  margin-block: 1px;
-  line-height: 36px;
-  border-radius: 8px;
+  flex: 1;
+  padding: 4px 12px 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
-.console-layout .ant-menu-item .anticon,
-.console-layout .ant-menu-submenu-title .anticon {
-  color: var(--zb-muted);
-  font-size: 16px;
+.console-nav::-webkit-scrollbar {
+  width: 6px;
 }
 
-.console-layout .ant-menu-item:hover .anticon,
-.console-layout .ant-menu-submenu-title:hover .anticon {
-  color: var(--zb-ink-2);
+.console-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
 }
 
-.console-layout .ant-menu-item-selected .anticon {
-  color: var(--zb-primary);
-}
-
-.console-layout .ant-menu-item-selected::before {
-  content: '';
+.nav-indicator {
   position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: -10px;
+  top: 0;
+  left: 0;
   width: 3px;
-  background: var(--zb-primary);
   border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #5eead4, var(--sider-accent));
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.55);
+  transition:
+    transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
+    height 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.16s ease;
+  pointer-events: none;
 }
 
-/* 提高优先级：ProLayout 的 .ant-pro-sider .ant-menu .ant-menu-item-group-title 会覆盖字号和内边距。 */
-.console-layout .ant-pro-sider .ant-menu .ant-menu-item-group-title {
-  padding: 14px 16px 6px;
-  color: var(--zb-muted-2);
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin: 1px 0;
+  padding: 0 12px;
+  overflow: hidden;
+  color: var(--sider-ink);
+  font-size: 13px;
+  line-height: 38px;
+  white-space: nowrap;
+  border-radius: 8px;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.nav-item:hover {
+  color: var(--sider-ink-strong);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nav-item:focus-visible,
+.nav-group__head:focus-visible,
+.sider-collapse:focus-visible,
+.console-brand:focus-visible {
+  outline: 2px solid var(--sider-accent);
+  outline-offset: -2px;
+}
+
+.nav-item.is-active {
+  color: var(--sider-ink-strong);
+  font-weight: 500;
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.2), rgba(45, 212, 191, 0.08));
+}
+
+.nav-item.is-active .nav-item__icon {
+  color: var(--sider-accent);
+}
+
+.nav-item__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  color: var(--sider-muted);
+  font-size: 16px;
+  transition: color 0.16s ease;
+}
+
+.nav-item:hover .nav-item__icon {
+  color: var(--sider-ink-strong);
+}
+
+.nav-item__text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-item__text .ant-badge {
+  display: inline-flex;
+}
+
+.nav-item__text .ant-scroll-number {
+  box-shadow: 0 0 0 1px rgba(11, 37, 41, 0.9);
+}
+
+.nav-item--nested {
+  height: 34px;
+  padding-left: 26px;
+  font-size: 12.5px;
+  line-height: 34px;
+}
+
+.nav-item--nested .nav-item__icon {
+  font-size: 14px;
+}
+
+.console-shell.is-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.console-shell.is-collapsed .nav-item--nested {
+  padding-left: 0;
+}
+
+/* 折叠态没有分组标题，用细分隔线保留分组层次 */
+.nav-group + .nav-group,
+.console-shell.is-collapsed .nav-group {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sider-line);
+}
+
+/* ---- 手风琴分组 ---- */
+.nav-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 12px;
+  color: var(--sider-muted);
   font-size: 11px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 30px;
+  letter-spacing: 0.08em;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.nav-group__head:hover {
+  color: var(--sider-ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.nav-group__head.is-open {
+  color: var(--sider-ink);
+}
+
+.nav-group__chevron {
+  font-size: 12px;
+  line-height: 1;
+  transform: rotate(-90deg);
+  transition: transform 0.2s ease;
+}
+
+.nav-group__head.is-open .nav-group__chevron {
+  transform: rotate(0deg);
+}
+
+.nav-group__items {
+  padding-bottom: 2px;
+  animation: nav-group-in 0.18s ease both;
+}
+
+@keyframes nav-group-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nav-subgroup__title {
+  display: block;
+  padding: 10px 12px 4px 26px;
+  color: var(--sider-muted);
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 
-.console-layout .ant-menu-item-group:first-child .ant-menu-item-group-title {
-  padding-top: 2px;
+.menu-soon-flag {
+  flex: none;
+  padding: 0 5px;
+  color: var(--sider-muted);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 15px;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--sider-line);
+  border-radius: 999px;
 }
 
-.console-layout .ant-menu-item-group-list {
-  margin: 0;
-  padding: 0;
+/* 折叠态由 Tooltip 补全名称 */
+.console-shell.is-collapsed .nav-indicator {
+  left: 0;
 }
 
-.console-layout .ant-pro-base-menu-divider {
+/* ---- 左轨页脚 ---- */
+.console-sider-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 22px 16px;
+  overflow: hidden;
+  color: var(--sider-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  border-top: 1px solid var(--sider-line);
+}
+
+.console-shell.is-collapsed .console-sider-footer {
   display: none;
 }
 
-.console-layout .ant-pro-sider-links {
-  padding: 0;
+/* ---- 右侧主区 ---- */
+.console-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--zb-bg);
 }
 
-/* 240px 常驻导航不需要手动收起按钮，窄屏由 ProLayout 自动切换为抽屉。 */
-.console-layout .ant-pro-sider-collapsed-button {
-  display: none;
-}
-
-/* ---- 顶栏：ProLayout side 模式不渲染 header，这里自绘一条 56px 顶栏 ---- */
 .console-topbar {
   position: sticky;
   top: 0;
@@ -121,7 +363,6 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
   height: 56px;
   padding: 0 28px;
@@ -130,11 +371,35 @@
   backdrop-filter: saturate(180%) blur(8px);
 }
 
+.topbar-menu {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--zb-ink-2);
+  font-size: 17px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.topbar-menu:hover {
+  background: var(--zb-brand-tint);
+}
+
+.topbar-menu:focus-visible {
+  outline: 2px solid var(--zb-focus);
+  outline-offset: 2px;
+}
+
 .console-topbar-actions {
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
+  margin-left: auto;
 }
 
 .console-crumbs {
@@ -155,36 +420,147 @@
   font-weight: 500;
 }
 
-/* ---- 内容与页脚 ---- */
 /* 顶栏和页面各自负责内边距，内容区不再统一加 26/28，否则报表页会双重留白。 */
-.console-layout .ant-pro-layout-content {
+.console-content {
   display: flex;
   flex-direction: column;
-  padding: 0 !important;
-  background: var(--zb-bg);
+  flex: 1;
+  min-width: 0;
 }
 
-.console-layout .console-footer {
-  background: var(--zb-bg);
+.console-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 28px 22px;
+  color: var(--zb-muted-2);
+  font-size: 11px;
+  border-top: 1px solid var(--zb-line);
 }
 
-/* 窄屏由 ProLayout 自带的 header 承载菜单开关、模式与账号，自绘顶栏隐藏。 */
+/* ---- 窄屏：左轨改为抽屉 ---- */
+.sider-scrim {
+  display: none;
+}
+
 @media (max-width: 767.98px) {
-  .console-topbar {
+  .console-sider {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 264px !important;
+    transform: translateX(-100%);
+    transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+    box-shadow: 24px 0 60px rgba(4, 18, 21, 0.28);
+  }
+
+  .console-shell.is-mobile-open .console-sider {
+    transform: translateX(0);
+  }
+
+  .sider-collapse {
     display: none;
   }
 
-  .console-layout .ant-pro-sider-logo {
-    padding: 0 14px;
+  .console-shell.is-collapsed .console-brand {
+    justify-content: flex-start;
+    padding: 0 22px;
+  }
+
+  .console-shell.is-collapsed .console-brand img {
+    display: block;
+    width: auto;
+    height: 26px;
+  }
+
+  .console-shell.is-collapsed .console-brand::after {
+    display: none;
+  }
+
+  .console-shell.is-collapsed .nav-item {
+    justify-content: flex-start;
+    padding: 0 12px;
+  }
+
+  .console-shell.is-collapsed .console-sider-footer {
+    display: flex;
+  }
+
+  .sider-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    display: block;
+    padding: 0;
+    background: rgba(4, 18, 21, 0.42);
+    border: 0;
+    cursor: pointer;
+    animation: scrim-in 0.2s ease both;
+  }
+
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .console-topbar {
+    gap: 10px;
+    padding: 0 16px;
+  }
+
+  .topbar-menu {
+    display: inline-flex;
+  }
+
+  .console-crumbs {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .console-footer {
+    flex-direction: column;
+    gap: 2px;
+    padding: 16px;
   }
 }
 
 @media (max-width: 480px) {
-  .console-layout .ant-pro-layout-header .mode-chip-sub {
+  .console-topbar {
+    padding: 0 12px;
+  }
+
+  .console-topbar-actions {
+    gap: 8px;
+  }
+
+  .console-topbar-actions .mode-chip-sub {
     display: none;
   }
 
-  .console-layout .ant-pro-layout-header .mode-chip {
+  .console-topbar-actions .mode-chip {
     padding: 0 8px;
+  }
+
+  .console-topbar-actions .term-control-label {
+    display: none;
+  }
+}
+
+/* 尊重系统减少动态效果设置：只保留颜色变化，不做位移与展开动画 */
+@media (prefers-reduced-motion: reduce) {
+  .console-sider,
+  .nav-indicator,
+  .nav-item,
+  .nav-group__chevron,
+  .console-sider .sider-collapse {
+    transition: none;
+  }
+
+  .nav-group__items {
+    animation: none;
   }
 }
