@@ -19,6 +19,8 @@ import {
   type RecordView,
 } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
+import { AssetSlot } from '../components/AssetSlot.tsx';
+import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { TabHeader } from '../components/TabHeader.tsx';
@@ -62,7 +64,7 @@ interface MealDraft {
   suggestion?: CalendarItemView;
 }
 
-export function CalendarPage({ onUnauthorized, onOpenTeam }: Props) {
+export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Props) {
   const [calendar, setCalendar] = useState<CalendarView | null>(null);
   const [records, setRecords] = useState<RecordView[]>([]);
   const [selected, setSelected] = useState<string>(() => localDate());
@@ -395,6 +397,27 @@ export function CalendarPage({ onUnauthorized, onOpenTeam }: Props) {
           </ul>
         )}
       </section>
+
+      {calendar?.dailyTip && (
+        <section className="tip-card">
+          <div className="tip-card__body">
+            <span className="tip-card__pill">今日食养提示</span>
+            <h2>{calendar.dailyTip.title}</h2>
+            <p className="tip-card__text">{calendar.dailyTip.text}</p>
+            <button type="button" className="link-btn tip-card__link" onClick={onBackToNurture}>
+              了解这条安排的食养思路 →
+            </button>
+          </div>
+          <AssetSlot
+            id="I01"
+            ratio="1 / 1"
+            radius={12}
+            src={ASSETS.mealSquare}
+            label="食养配图"
+            className="tip-card__asset"
+          />
+        </section>
+      )}
 
       <div className="team-line">
         <button type="button" className="link-btn team-line__btn" onClick={onOpenTeam}>
