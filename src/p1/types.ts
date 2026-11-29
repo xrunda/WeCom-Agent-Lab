@@ -149,6 +149,8 @@ export interface InboundMessage {
   mediaPath?: string;
   /** 视频关键帧（MM-03）：与图片一样参与视觉识别 */
   framePaths?: string[];
+  /** 视频原件路径（存证），用于饮食记录标注来源是视频 */
+  videoPath?: string;
 }
 
 export interface Speaker {

@@ -208,6 +208,10 @@ export interface MealLogRecord {
    * H5 记的餐同样进这张表，控制台「饮食记录」与患者端看到的是同一份数据。
    */
   source?: 'wecom_archive' | 'h5';
+  /** 媒体来源：普通晒图 or 视频截图（MM-03）；缺省按图片 */
+  mediaKind?: 'image' | 'video';
+  /** 视频原件路径；仅服务端使用，控制台通过鉴权接口回读 */
+  videoPath?: string;
   /** H5 记录 id：用于去重（同一条 H5 记录不重复出现在列表里） */
   h5RecordId?: string;
   createdAt: number;
@@ -325,6 +329,7 @@ export function mealLogView(
   photoUrl?: string,
   photoUrls?: string[],
   media?: MealLogMediaView[],
+  videoUrl?: string,
 ): Record<string, unknown> {
   const urls = photoUrls ?? (photoUrl ? [photoUrl] : []);
   return {
@@ -347,6 +352,9 @@ export function mealLogView(
     sandbox: record.sandbox,
     /** 来源：群消息提取（默认）或患者端 H5 记录 */
     source: record.source ?? 'wecom_archive',
+    /** 这条记录是普通晒图还是视频截图 */
+    mediaKind: record.mediaKind ?? 'image',
+    videoUrl: videoUrl ?? null,
     createdAt: record.createdAt,
   };
 }

@@ -1203,7 +1203,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
                 });
               }
             }
-            return mealLogView(log, photoUrls[0], photoUrls, media);
+            const videoUrl =
+              log.mediaKind === 'video'
+                ? `${API_PREFIX}/patients/${encodeURIComponent(patient.id)}/meal-logs/${encodeURIComponent(log.id)}/video`
+                : undefined;
+            return mealLogView(log, photoUrls[0], photoUrls, media, videoUrl);
           }),
         );
         respond(
@@ -1211,6 +1215,39 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
           200,
           paginate(items, positiveInt(rc.query.get('page'), 1), positiveInt(rc.query.get('pageSize'), 20)),
         );
+      },
+      { permission: 'patient.read' },
+    );
+
+    // 视频来源的饮食记录：原件经鉴权接口回读
+    router.add(
+      'GET',
+      '/patients/:id/meal-logs/:logId/video',
+      async (rc) => {
+        tenantActor(rc);
+        const patientApi = ctx.get<PatientApiLike>('zhibanPatient');
+        const patient = patientApi?.getPatient?.(rc.params.id!);
+        if (!patient) throw new ConsoleError('NOT_FOUND', '患者不存在');
+        const log = (patientApi?.listMealLogs?.(patient.id) ?? []).find(
+          (item) => item.id === rc.params.logId,
+        );
+        if (!log?.videoPath) throw new ConsoleError('NOT_FOUND', '视频不存在');
+        const { createReadStream } = await import('node:fs');
+        const { stat } = await import('node:fs/promises');
+        const info = await stat(log.videoPath).catch(() => null);
+        if (!info) throw new ConsoleError('NOT_FOUND', '视频不存在');
+        rc.res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': info.size,
+          'Cache-Control': 'private, max-age=300',
+          'X-Request-Id': rc.requestId,
+        });
+        await new Promise<void>((resolve, reject) => {
+          const stream = createReadStream(log.videoPath!);
+          stream.on('error', reject);
+          stream.on('end', resolve);
+          stream.pipe(rc.res as unknown as NodeJS.WritableStream);
+        });
       },
       { permission: 'patient.read' },
     );

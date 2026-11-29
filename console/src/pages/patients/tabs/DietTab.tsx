@@ -1,4 +1,4 @@
-import { App, Card, Empty, Image, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Card, Empty, Image, Modal, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
 import { listMealLogs, MEAL_TYPE_LABELS, type MealLog } from '../../../mock/meal-logs.ts';
@@ -19,6 +19,7 @@ export function DietTab({ patientId }: { patientId: string }) {
   const { message } = App.useApp();
   const [logs, setLogs] = useState<MealLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +116,11 @@ export function DietTab({ patientId }: { patientId: string }) {
                   <Tag bordered={false} color={MEAL_COLORS[log.mealType]}>
                     {MEAL_TYPE_LABELS[log.mealType]}
                   </Tag>
+                  {log.mediaKind === 'video' ? (
+                    <Tag bordered={false} color="purple">
+                      视频
+                    </Tag>
+                  ) : null}
                   {/* 来源要能一眼分开：群里晒的餐和患者自己在 H5 记的餐是两回事 */}
                   <Tag bordered={false} color={log.source === 'h5' ? 'geekblue' : 'default'}>
                     {log.source === 'h5' ? '患者端 H5' : '服务群'}
@@ -133,6 +139,11 @@ export function DietTab({ patientId }: { patientId: string }) {
                     </span>
                   ))}
                 </div>
+                {log.videoUrl ? (
+                  <Button size="small" onClick={() => setVideoUrl(log.videoUrl!)}>
+                    播放客户视频
+                  </Button>
+                ) : null}
                 {log.agentComment && (
                   <Paragraph className="diet-agent-comment">
                     <Text strong>Agent 点评：</Text>
@@ -149,6 +160,15 @@ export function DietTab({ patientId }: { patientId: string }) {
           </Card>
         );
       })}
+      <Modal
+        open={videoUrl !== null}
+        title="客户发来的视频"
+        footer={null}
+        destroyOnHidden
+        onCancel={() => setVideoUrl(null)}
+      >
+        {videoUrl ? <video src={videoUrl} controls autoPlay style={{ width: '100%' }} /> : null}
+      </Modal>
     </div>
   );
 }
