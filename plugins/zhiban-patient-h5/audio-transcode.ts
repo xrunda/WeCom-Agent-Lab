@@ -38,6 +38,53 @@ const PASSTHROUGH: Record<string, TranscriptFormat> = {
   'audio/mp4': 'm4a',
 };
 
+/** 把 HEVC 等安卓 webview 解不了的视频转成 H.264 MP4，用于 H5 / 控制台播放 */
+export class FfmpegMediaTranscoder {
+  private readonly bin: string;
+  private readonly timeoutMs: number;
+  private readonly runner: FfmpegRunner;
+
+  constructor(options: FfmpegExtractorOptions = {}) {
+    this.bin = options.bin ?? 'ffmpeg';
+    this.timeoutMs = options.timeoutMs ?? 60_000;
+    this.runner = options.runner ?? ((args, input, timeoutMs) =>
+      runFfmpeg(this.bin, args, input, timeoutMs));
+  }
+
+  async toH264Mp4(input: Buffer): Promise<Buffer> {
+    const mp4 = await this.runner(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        'pipe:0',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '28',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-movflags',
+        '+faststart',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ],
+      input,
+      this.timeoutMs,
+    );
+    if (mp4.length < 1_024) {
+      throw new WorkerError('TRANSCODE_EMPTY', '转码结果为空');
+    }
+    return mp4;
+  }
+}
+
 export class FfmpegAudioExtractor implements AudioExtractor {
   private readonly bin: string;
   private readonly timeoutMs: number;

@@ -111,6 +111,8 @@ export interface MediaRecord {
   uploadedAt?: number;
   /** 音频 / 视频的转写文本（worker 写入）；只用于这餐记录，不进日志 */
   transcript?: string;
+  /** 视频的兼容播放副本（H.264 MP4）对象 key；安卓 webview 解不了 HEVC 时用它 */
+  playbackKey?: string;
   attempts: number;
   nextRetryAt?: number;
   errorCode?: string;

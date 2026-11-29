@@ -166,6 +166,59 @@ test('转写里提到血糖/血压时写入慢病档案；写入失败不影响�
   assert.equal(failing.saved.at(-1)?.status, 'done');
 });
 
+test('视频先转 H.264 副本再转写：playbackKey 落库；转码失败不影响转写', async () => {
+  const puts: Array<{ key: string; bytes: number; type?: string }> = [];
+  const calls: Buffer[] = [];
+  const base = media({ kind: 'video', mimeType: 'video/mp4', durationMs: 5000 });
+  const worker = new MediaRecognitionWorker({
+    now: () => NOW,
+    pending: () => [base],
+    storage: {
+      get: async () => Buffer.from('original-hevc'),
+      put: async (key, data, type) => {
+        puts.push({ key, bytes: data.length, ...(type ? { type } : {}) });
+      },
+    },
+    transcoder: {
+      async toH264Mp4(input) {
+        calls.push(input);
+        return Buffer.alloc(4_096, 1);
+      },
+    },
+    extractor: {
+      available: async () => true,
+      extract: async () => ({ audio: Buffer.alloc(2_048, 1), format: 'wav' as const }),
+    },
+    recognizer: { transcribe: async () => '中午吃了牛肉面' },
+    save: async () => undefined,
+  });
+  await worker.tick();
+  assert.deepEqual(puts, [
+    { key: 'med_voice_1-h264.mp4', bytes: 4_096, type: 'video/mp4' },
+  ]);
+  assert.equal(calls[0]?.toString(), 'original-hevc');
+
+  // 转码失败：转写照常完成
+  const tolerant = new MediaRecognitionWorker({
+    now: () => NOW,
+    pending: () => [base],
+    storage: { get: async () => Buffer.from('x') },
+    transcoder: {
+      async toH264Mp4() {
+        throw new WorkerError('TRANSCODE_EMPTY', 'empty');
+      },
+    },
+    extractor: {
+      available: async () => true,
+      extract: async () => ({ audio: Buffer.alloc(2_048, 1), format: 'wav' as const }),
+    },
+    recognizer: { transcribe: async () => '牛肉面' },
+    save: async () => undefined,
+  });
+  const result = await tolerant.tick();
+  assert.deepEqual(result, { processed: 1, failed: 0 });
+});
+
 test('输入本身有问题（例如视频没人声）不再重试，避免反复花钱', async () => {
   const h = harness({
     transcript: async () => {
@@ -295,6 +348,29 @@ test('音频抽取：已是 ASR 格式直接透传，WebM 视频走 ffmpeg 转 1
   assert.equal(converted.format, 'wav');
   const joined = calls[1]!.join(' ');
   assert.match(joined, /-vn -ac 1 -ar 16000 -f wav pipe:1/);
+});
+
+test('视频转码：输出 H.264 + faststart，结果过小视为失败', async () => {
+  const calls: string[][] = [];
+  const { FfmpegMediaTranscoder } = await import('../plugins/zhiban-patient-h5/audio-transcode.ts');
+  const transcoder = new FfmpegMediaTranscoder({
+    runner: async (args) => {
+      calls.push(args);
+      return Buffer.alloc(4_096, 1);
+    },
+  });
+  const mp4 = await transcoder.toH264Mp4(Buffer.from('hevc'));
+  assert.equal(mp4.length, 4_096);
+  const joined = calls[0]!.join(' ');
+  assert.match(joined, /-c:v libx264/);
+  assert.match(joined, /-movflags \+faststart/);
+  assert.match(joined, /-f mp4 pipe:1/);
+
+  const empty = new FfmpegMediaTranscoder({ runner: async () => Buffer.alloc(10) });
+  await assert.rejects(
+    () => empty.toH264Mp4(Buffer.from('x')),
+    (error: unknown) => error instanceof WorkerError && error.code === 'TRANSCODE_EMPTY',
+  );
 });
 
 test('音频抽取：ffmpeg 不可用时 available=false；抽不出音轨报 EXTRACT_EMPTY', async () => {

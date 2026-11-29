@@ -321,6 +321,17 @@ test('直传路由：COS 模式返回预签名地址并预留媒体，确认后�
   );
   assert.equal(viewed, true);
   assert.match(String(headers.Location), /sign=GET/);
+
+  // ?playback=1 优先取 H.264 副本（安卓 webview 解不了 HEVC 原片）
+  const stored = records.mediaById('pat_a', body.mediaId)!;
+  await records.saveMedia({ ...stored, playbackKey: `${stored.id}-h264.mp4` });
+  const playHeaders: Record<string, unknown> = {};
+  await runRoutes(
+    routes,
+    ctxFor({ path: `/media/${body.mediaId}`, method: 'GET', query: { playback: '1' }, status: {} }),
+    resFor(playHeaders),
+  );
+  assert.match(String(playHeaders.Location), /-h264\.mp4\?sign=GET/);
 });
 
 test('直传路由：本地存储回 mode=server，前端回退 multipart', async () => {

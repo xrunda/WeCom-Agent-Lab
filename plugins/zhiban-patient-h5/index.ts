@@ -53,7 +53,7 @@ import { createPlanRoutes, DomainPlanBackend } from './routes/plan.ts';
 import { createCalendarRoutes } from './routes/calendar.ts';
 import { createRecordRoutes, DomainRecordBackend, FileMediaStore } from './routes/records.ts';
 import { CosMediaStore, readCosConfig } from './media-cos.ts';
-import { FfmpegAudioExtractor } from './audio-transcode.ts';
+import { FfmpegAudioExtractor, FfmpegMediaTranscoder } from './audio-transcode.ts';
 import { MediaRecognitionWorker } from '../../src/p1/media-worker.ts';
 import { tencentAsrFromEnv } from '../../src/c2/tencent-asr.ts';
 import { createFollowupRoutes } from './routes/followup.ts';
@@ -583,8 +583,12 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
           status: media.status,
           ...(media.transcript ? { transcript: media.transcript } : {}),
         })),
-      mediaPlayUrl: async (mediaId: string) =>
-        mediaStore instanceof CosMediaStore ? await mediaStore.presignGet(mediaId) : null,
+      // 优先给 H.264 副本：安卓 webview 解不了 HEVC 原片
+      mediaPlayUrl: async (patientId: string, mediaId: string) => {
+        const media = recordService.mediaById(patientId, mediaId);
+        const key = media?.playbackKey ?? mediaId;
+        return mediaStore instanceof CosMediaStore ? await mediaStore.presignGet(key) : null;
+      },
     });
 
     const prefsStore = new MemoryReminderPrefsStore();
@@ -740,7 +744,11 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
     const mediaWorker = new MediaRecognitionWorker({
       now: Date.now,
       pending: (limit) => recordService.pendingMedia(limit),
-      storage: { get: (id) => mediaStore.get(id) },
+      storage: {
+        get: (id) => mediaStore.get(id),
+        put: (key, data, contentType) => mediaStore.put(key, data, contentType),
+      },
+      transcoder: new FfmpegMediaTranscoder(),
       extractor: mediaExtractor,
       recognizer: { transcribe: (audio, format) => asrClient.transcribe(audio, format) },
       save: (media) => recordService.saveMedia(media),

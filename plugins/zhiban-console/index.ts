@@ -193,7 +193,7 @@ interface H5MediaApiLike {
     status?: string;
     transcript?: string;
   }>;
-  mediaPlayUrl(mediaId: string): Promise<string | null>;
+  mediaPlayUrl(patientId: string, mediaId: string): Promise<string | null>;
 }
 
 interface PatientApiLike {
@@ -1188,7 +1188,7 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
                 if (item.kind === 'image') continue;
                 let url: string | null = null;
                 try {
-                  url = await h5Media.mediaPlayUrl(item.id);
+                  url = await h5Media.mediaPlayUrl(patient.id, item.id);
                 } catch {
                   url = null;
                 }
