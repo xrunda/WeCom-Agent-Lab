@@ -363,6 +363,37 @@ test('视频：抽音轨转写 + 关键帧交给 Agent，原文落盘存证', as
   });
 });
 
+test('超过 30 秒的视频：只识别前 30 秒，正文注明', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: MP4, isFinish: true });
+    const runs: string[][] = [];
+    const adapter = adapterWith(
+      root,
+      source,
+      [videoRecord({ video: { sdkfileid: 'video-1', md5: md5Of(MP4), filesize: MP4.length, play_length: 95 } })],
+      () => true,
+      async () => '中午吃了牛肉面',
+      {
+        run: async (args) => {
+          runs.push(args);
+          return args.includes('-vn') ? WAV : JPG;
+        },
+      },
+    );
+    const messages = await adapter.listInboundMessages({
+      roomIds: ['wrGROUP1'],
+      excludeSender: 'LiGuang',
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+    assert.match(messages[0]!.text, /仅识别了前 30 秒/);
+    const audioRun = runs.find((args) => args.includes('-vn'))!;
+    assert.equal(audioRun[0], '-t');
+    assert.equal(audioRun[1], '30');
+  });
+});
+
 test('视频下载失败：不静默丢弃，写兜底文案让 Agent 请客户补充', async () => {
   await withRoot(async (root) => {
     const source = new FakeSource(new Error('boom'));

@@ -829,7 +829,11 @@ export class WeComArchiveAdapter implements ArchivePort {
 
       let transcript = '';
       try {
-        const wav = await this.runFfmpeg(['-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'], bytes.buffer);
+        // 30 秒上限：更长的视频只识别前 30 秒，正文注明，避免 ASR 超限
+        const wav = await this.runFfmpeg(
+          ['-t', '30', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'],
+          bytes.buffer,
+        );
         if (wav.length > 1_024) transcript = (await transcribe(wav)).trim();
       } catch {
         this.log(`  视频音轨抽取失败 msgid=${tailId(record.msgid)}`);
@@ -838,7 +842,11 @@ export class WeComArchiveAdapter implements ArchivePort {
       const framePaths = await this.extractVideoFrames(record.msgid, record.roomid ?? '', dir, bytes.buffer);
       if (framePaths.length > 0) record.framePaths = framePaths;
 
-      record.text = { content: transcript ? `[视频] ${transcript}` : '[视频]' };
+      const playLength = typeof video?.play_length === 'number' ? video.play_length : 0;
+      const tail = playLength > 30 ? '（视频较长，仅识别了前 30 秒）' : '';
+      record.text = {
+        content: transcript ? `[视频] ${transcript}${tail}` : `[视频]${tail}`,
+      };
       this.log(
         `  视频理解完成 msgid=${tailId(record.msgid)} frames=${framePaths.length} chars=${transcript.length}`,
       );
