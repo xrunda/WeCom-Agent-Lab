@@ -78,6 +78,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
   const [memoTitle, setMemoTitle] = useState('');
   /** week：一周条；month：整月展开 */
   const [expanded, setExpanded] = useState(false);
+  const [previewMedia, setPreviewMedia] = useState<RecordMediaView | null>(null);
 
   useEffect(() => {
     fetchMe()
@@ -179,7 +180,12 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
     if (foods.length > 0) {
       return foods.map((food) => (food.portion ? `${food.name}（${food.portion}）` : food.name)).join('、');
     }
-    return '已记录（未填食物）';
+    // 没填文字时，把口述转写原样展示——内容在，别显示成「未填」
+    const transcript = (record.media ?? [])
+      .map((item) => item.transcript?.trim())
+      .find((item) => Boolean(item));
+    if (transcript) return `你说的：${transcript}`;
+    return '已记录（没有文字内容）';
   };
 
   const addMemoForDay = (): void => {
@@ -334,13 +340,15 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
                       thumb.kind === 'image' ? (
                         <img className="meal-card__thumb" src={`/zhiban/h5/media/${thumb.id}`} alt={`${MEAL_LABELS[mealType]}记录`} />
                       ) : (
-                        <video
-                          className="meal-card__thumb"
-                          src={`/zhiban/h5/media/${thumb.id}`}
-                          muted
-                          playsInline
-                          preload="metadata"
-                        />
+                        <button
+                          type="button"
+                          className="meal-card__thumb meal-card__thumb--play"
+                          aria-label="播放这餐的视频或语音"
+                          onClick={() => setPreviewMedia(thumb)}
+                        >
+                          <span aria-hidden="true">▶</span>
+                          <span>{thumb.kind === 'video' ? '视频' : '语音'}</span>
+                        </button>
                       )
                     ) : (
                       <span className="meal-card__thumb meal-card__thumb--empty" aria-hidden="true">
@@ -451,6 +459,24 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
             void fetchRecordsForDate(selected).then(setRecords).catch(() => undefined);
           }}
         />
+      )}
+
+      {previewMedia && (
+        <Sheet open onClose={() => setPreviewMedia(null)} label="这餐的记录">
+          {previewMedia.kind === 'video' ? (
+            <video className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}`} controls playsInline autoPlay />
+          ) : (
+            <audio className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}`} controls autoPlay />
+          )}
+          {previewMedia.transcript ? (
+            <p className="muted">你说的：{previewMedia.transcript}</p>
+          ) : null}
+          <div className="sheet__actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setPreviewMedia(null)}>
+              关闭
+            </button>
+          </div>
+        </Sheet>
       )}
 
       {memoOpen && (

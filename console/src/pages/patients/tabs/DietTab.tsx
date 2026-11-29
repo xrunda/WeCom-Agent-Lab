@@ -88,27 +88,26 @@ export function DietTab({ patientId }: { patientId: string }) {
               ) : null}
               {log.media && log.media.length > 0 ? (
                 <div className="diet-media">
-                  {log.media.map((media) =>
-                    media.kind === 'video' ? (
-                      <video
-                        key={media.id}
-                        className="diet-media__video"
-                        src={media.url}
-                        controls
-                        playsInline
-                        preload="metadata"
-                      />
-                    ) : (
-                      <div key={media.id} className="diet-media__audio">
+                  {log.media.map((media) => (
+                    <div key={media.id} className="diet-media__item">
+                      {media.kind === 'video' ? (
+                        <video
+                          className="diet-media__video"
+                          src={media.url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                        />
+                      ) : (
                         <audio src={media.url} controls preload="metadata" />
-                        {media.transcript ? (
-                          <Text type="secondary" style={{ fontSize: 12 }}>
-                            患者说：{media.transcript}
-                          </Text>
-                        ) : null}
-                      </div>
-                    ),
-                  )}
+                      )}
+                      {media.transcript ? (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          患者说：{media.transcript}
+                        </Text>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
               ) : null}
               <div className="diet-card-main">

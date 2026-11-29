@@ -45,6 +45,7 @@ function harness(options: {
   bytes?: Buffer | undefined;
   transcript?: string | (() => Promise<string>);
   now?: number;
+  saveFacts?: (input: { facts: Array<{ metric: string; value: number }> }) => void;
 } = {}) {
   let now = options.now ?? NOW;
   const saved: MediaRecord[] = [];
@@ -77,6 +78,7 @@ function harness(options: {
       const index = pending.findIndex((entry) => entry.id === item.id);
       if (index >= 0) pending[index] = { ...item };
     },
+    ...(options.saveFacts ? { saveFacts: options.saveFacts } : {}),
     log: (line) => logs.push(line),
   };
   const worker = new MediaRecognitionWorker(deps);
@@ -140,6 +142,28 @@ test('前端没给时长：从 WAV 实际长度补齐；超过 30 秒直接判�
   assert.equal(final.errorCode, 'MEDIA_TOO_LONG');
   assert.equal(final.attempts, MEDIA_MAX_ATTEMPTS);
   assert.equal(final.nextRetryAt, undefined);
+});
+
+test('转写里提到血糖/血压时写入慢病档案；写入失败不影响媒体状态', async () => {
+  const facts: Array<{ metric: string; value: number }> = [];
+  const h = harness({
+    transcript: '这是我中午的牛肉面，然后餐后血糖8.8。',
+    saveFacts: (input) => {
+      facts.push(...input.facts);
+    },
+  });
+  await h.worker.tick();
+  assert.deepEqual(facts, [{ metric: 'glucose', value: 8.8, context: '餐后' }]);
+  assert.equal(h.saved.at(-1)?.status, 'done');
+
+  const failing = harness({
+    transcript: '餐后血糖8.8',
+    saveFacts: () => {
+      throw new Error('CHRONIC_WRITE_FAILED');
+    },
+  });
+  await failing.worker.tick();
+  assert.equal(failing.saved.at(-1)?.status, 'done');
 });
 
 test('输入本身有问题（例如视频没人声）不再重试，避免反复花钱', async () => {

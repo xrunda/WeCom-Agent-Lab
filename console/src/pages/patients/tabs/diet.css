@@ -98,3 +98,9 @@
 .diet-media__audio audio {
   width: 100%;
 }
+
+.diet-media__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

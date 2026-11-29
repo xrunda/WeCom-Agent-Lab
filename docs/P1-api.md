@@ -656,7 +656,7 @@ Set-Cookie: zhiban_session=<opaque>; Path=/; HttpOnly; Secure; SameSite=Lax; Max
 ```
 
 `metric` 枚举：`bp`（血压，需 `secondaryValue` 舒张压）、`glucose`（血糖，可带 `context`：空腹 / 餐后 2 小时 / 随机 / 睡前）、`hba1c`、`weight`、`heart_rate`、`uric_acid`、`ldl`。
-`source` 枚举：`advisor`（顾问录入）/ `agent`（对话提取）；页面必须展示来源，避免把模型提取当成顾问确认过的事实。`measurements` 按 `measuredAt` 倒序，单患者最多 500 条。
+`source` 枚举：`advisor`（顾问录入）/ `agent`（对话提取）/ `h5`（患者在 H5 口述或填写）。页面必须展示来源，避免把模型提取当成顾问确认过的事实；H5 来源不入顾问待办、不打扰顾问。`measurements` 按 `measuredAt` 倒序，单患者最多 500 条。
 
 #### `PATCH /patients/{id}/chronic-profile`
 

@@ -10,6 +10,8 @@
  */
 import type { MediaRecord } from './patient-h5-record.ts';
 import { MEDIA_MAX_ATTEMPTS } from './patient-h5-record.ts';
+import { extractTranscriptFacts } from './transcript-facts.ts';
+import type { TranscriptFact } from './transcript-facts.ts';
 
 export type TranscriptFormat = 'wav' | 'mp3' | 'amr' | 'm4a' | 'aac' | 'ogg-opus' | 'pcm';
 
@@ -35,6 +37,14 @@ export interface MediaRecognitionDeps {
   extractor: AudioExtractor;
   recognizer: TranscriptRecognizer;
   save(media: MediaRecord): Promise<void>;
+  /** 转写完成后把体征写入慢病档案；失败只记日志，不影响媒体状态 */
+  saveFacts?(input: {
+    patientId: string;
+    mediaId: string;
+    recordId?: string;
+    measuredAt: number;
+    facts: TranscriptFact[];
+  }): Promise<void> | void;
   /** 只允许写一行不含正文的日志 */
   log?(line: string): void;
 }
@@ -105,6 +115,21 @@ export class MediaRecognitionWorker {
         throw new WorkerError('EMPTY_TRANSCRIPT', '没有识别出语音内容');
       }
       media.transcript = transcript.slice(0, 500);
+      // 口述里的血糖/血压写进慢病档案；不打断转写成功
+      const facts = extractTranscriptFacts(media.transcript);
+      if (facts.length > 0 && this.deps.saveFacts) {
+        try {
+          await this.deps.saveFacts({
+            patientId: media.patientId,
+            mediaId: media.id,
+            ...(media.recordId ? { recordId: media.recordId } : {}),
+            measuredAt: media.uploadedAt ?? media.createdAt,
+            facts,
+          });
+        } catch {
+          this.log(`体征写入失败 media=${tail(media.id)} count=${facts.length}`);
+        }
+      }
       media.status = 'done';
       media.errorCode = undefined;
       media.updatedAt = this.deps.now();
