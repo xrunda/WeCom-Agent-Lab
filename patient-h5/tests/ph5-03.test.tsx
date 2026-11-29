@@ -73,7 +73,8 @@ describe('TodayPage（H03 结构）', () => {
     expect(screen.getByText('下一件小事')).toBeInTheDocument();
     expect(screen.getByText('今天的健康节奏')).toBeInTheDocument();
     expect(screen.getAllByText('记录这一餐').length).toBeGreaterThan(0);
-    expect(screen.getByText('短按拍照 · 长按录像')).toBeInTheDocument();
+    expect(screen.getByText('轻点拍照 · 按住录像')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
     expect(screen.getByText('专业团队一直在这里')).toBeInTheDocument();
   });
 
@@ -124,7 +125,7 @@ describe('TodayPage（H03 结构）', () => {
     // 面板直接出现，且首屏就能看到拍摄入口
     expect(await screen.findByLabelText(/吃了什么/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '录像' }).length).toBeGreaterThan(0);
     expect(onOpenCalendar).not.toHaveBeenCalled();
   });
 

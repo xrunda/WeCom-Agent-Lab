@@ -191,12 +191,14 @@ export function TodayPage({
           </section>
 
           <section className="quick-row">
-            <button
-              type="button"
-              className="quick-card quick-card--shutter"
-              disabled={!today.quickRecord.meal}
+            <div
+              role="button"
+              tabIndex={today.quickRecord.meal ? 0 : -1}
+              aria-disabled={!today.quickRecord.meal}
+              className={`quick-card quick-card--shutter${today.quickRecord.meal ? '' : ' is-disabled'}`}
               style={{ backgroundImage: `url(${ASSETS.mealSquare})` }}
               onPointerDown={() => {
+                if (!today.quickRecord.meal) return;
                 longPressed.current = false;
                 if (pressTimer.current) window.clearTimeout(pressTimer.current);
                 pressTimer.current = window.setTimeout(() => {
@@ -209,6 +211,7 @@ export function TodayPage({
                   window.clearTimeout(pressTimer.current);
                   pressTimer.current = null;
                 }
+                if (!today.quickRecord.meal) return;
                 if (!longPressed.current) photoInputRef.current?.click();
               }}
               onPointerCancel={() => {
@@ -217,6 +220,7 @@ export function TodayPage({
               }}
               onContextMenu={(event) => event.preventDefault()}
               onKeyDown={(event) => {
+                if (!today.quickRecord.meal) return;
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
                   photoInputRef.current?.click();
@@ -226,10 +230,22 @@ export function TodayPage({
               <span className="quick-card__shade" aria-hidden="true" />
               <span className="quick-card__body">
                 <span className="quick-card__title">记录这一餐</span>
-                <span className="quick-card__hint">短按拍照 · 长按录像</span>
+                <span className="quick-card__hint">轻点拍照 · 按住录像</span>
               </span>
-              <Icon name="camera" size={26} className="quick-card__icon quick-card__icon--overlay" />
-            </button>
+              <button
+                type="button"
+                className="quick-card__video-btn"
+                disabled={!today.quickRecord.meal}
+                onPointerDown={(event) => event.stopPropagation()}
+                onPointerUp={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  videoInputRef.current?.click();
+                }}
+              >
+                录像
+              </button>
+            </div>
             <input
               ref={photoInputRef}
               type="file"

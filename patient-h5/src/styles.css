@@ -2929,3 +2929,124 @@ dialog:modal {
 .sheet__transcript p {
   margin: 0 0 8px;
 }
+
+/* 快门卡：显式「录像」按钮，长按仍是快捷方式 */
+.quick-card--shutter.is-disabled {
+  opacity: 0.55;
+}
+
+.quick-card__video-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  padding: 9px 16px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.quick-card__video-btn:active {
+  transform: scale(0.96);
+}
+
+/* 记录面板的拍摄区：按钮 + 预览 + 状态都在同一块，避免「点了没反应」 */
+.capture-card {
+  margin: 4px 0 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f6f8f4;
+  border: 1px solid rgba(30, 60, 40, 0.08);
+}
+
+.capture-card__hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.capture-card__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capture-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(30, 60, 40, 0.18);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.capture-action:active {
+  transform: scale(0.97);
+}
+
+.capture-action--mic.is-recording {
+  background: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+}
+
+.capture-action__emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.capture-card__preview {
+  margin-top: 12px;
+}
+
+.capture-card__preview img,
+.capture-card__preview video {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #0b1210;
+  display: block;
+}
+
+.capture-card__preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.capture-card__audio {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.capture-status {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef4ec;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.save-flash {
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--primary);
+}
