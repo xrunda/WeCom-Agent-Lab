@@ -235,3 +235,46 @@ test('#55 没有图片的回合不能调用 meal_log_write', () => {
     /NO_ACTIVE_TURN/,
   );
 });
+
+test('群视频：关键帧进图片管线，饮食记录标明来源是视频', async (t) => {
+  const path = await withImage(t);
+  const h = setupRuntime();
+  observeServiceGroup(h, { status: 'serving', advisorId: 'adv_1' });
+
+  h.sessions.onPrompt = async (sessionId) => {
+    h.runtime.imageClassify(sessionId, { kind: 'meal', confidence: 0.8 });
+    h.runtime.mealLogWrite(sessionId, {
+      foods: [{ name: '小米粥', portion: '一碗' }],
+      mealType: 'dinner',
+      confidence: 0.8,
+    });
+    await h.runtime.replyDraft(sessionId, {
+      body: '晚餐的小米粥记下了。',
+      inboundSummary: '患者发来晚餐视频',
+      riskLevel: 'low',
+      citedMemoryIds: [],
+      citedKnowledgeIds: [],
+    });
+  };
+
+  h.runtime.routeInbound({
+    msgid: 'm_video_1',
+    roomId: 'wr_g1',
+    from: 'wm_patient',
+    text: '[视频] 今晚只喝一碗小米粥',
+    msgtime: 1_700_000_000_000,
+    msgtype: 'video',
+    framePaths: [path],
+    videoPath: '/var/lib/zhiban/media/wr_g1/m_video_1.mp4',
+  });
+  h.clock.advance(30_000);
+  await h.runtime.flushDue();
+
+  const patient = h.store.findPatientByExternalId('wm_patient');
+  assert.ok(patient);
+  const logs = h.store.listMealLogs(patient.id);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.mediaKind, 'video');
+  assert.equal(logs[0]!.videoPath, '/var/lib/zhiban/media/wr_g1/m_video_1.mp4');
+  assert.equal(logs[0]!.mediaPath, path);
+});

@@ -378,6 +378,7 @@ export class WecomRuntime {
             ...(message.framePaths && message.framePaths.length > 0
               ? { framePaths: message.framePaths }
               : {}),
+            ...(message.videoPath ? { videoPath: message.videoPath } : {}),
           });
           // 患者域接管（合并窗口 / 上下文 / 未启用）时不走模板草稿
           if (routed.handled) continue;

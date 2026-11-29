@@ -30,6 +30,10 @@ export interface MealLog {
   sandbox: boolean;
   /** 来源：群消息提取 或 患者端 H5 记录 */
   source?: 'wecom_archive' | 'h5';
+  /** 记录媒体来源：普通晒图 / 视频截图；老数据缺省按图片 */
+  mediaKind?: 'image' | 'video';
+  /** 视频来源时的原件回读地址（鉴权接口） */
+  videoUrl?: string | null;
   /** H5 音视频（COS 预签名地址），控制台可直接回放 */
   media?: Array<{
     id: string;

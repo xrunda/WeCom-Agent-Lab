@@ -1246,6 +1246,10 @@ export class PatientAgentRuntime {
     const turn = this.activeImageTurn(sessionId);
     if ((turn.mealLogIds?.length ?? 0) > 0) throw new Error('ALREADY_LOGGED');
     const firstImage = turn.messages.find((message) => message.msgtype === 'image');
+    // MM-03：这一轮的图可能来自视频关键帧；记录上标明来源与视频原件
+    const videoMessage = turn.messages.find(
+      (message) => message.msgtype === 'video' && message.videoPath !== undefined,
+    );
     // 同一轮的多张图通常是一顿饭的多角度 / 多品类（如主食 + 饮品），全部挂到同一条记录上；
     // 优先用实际读入的路径（顺序稳定、排除读图失败的），旧路径只取首张。
     const mediaPaths = [
@@ -1262,9 +1266,12 @@ export class PatientAgentRuntime {
       tenantId: turn.patient.tenantId,
       patientId: turn.patient.id,
       groupId: turn.group.id,
-      ...(firstImage ? { messageId: firstImage.msgid } : {}),
+      ...(firstImage ?? videoMessage ? { messageId: (firstImage ?? videoMessage)!.msgid } : {}),
       ...(mediaPaths[0] ? { mediaPath: mediaPaths[0] } : {}),
       ...(mediaPaths.length > 1 ? { mediaPaths } : {}),
+      ...(videoMessage
+        ? { mediaKind: 'video' as const, ...(videoMessage.videoPath ? { videoPath: videoMessage.videoPath } : {}) }
+        : {}),
       mealType: input.mealType,
       foods: input.foods,
       ...(input.notes ? { notes: input.notes } : {}),
