@@ -3265,3 +3265,21 @@ dialog:modal {
   border-radius: 12px;
   background: #0b1210;
 }
+
+.capture-card__video-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f1f4ee;
+  text-align: center;
+  font-size: 14px;
+}
+
+.capture-card__video-emoji {
+  font-size: 28px;
+}

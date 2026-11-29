@@ -67,6 +67,26 @@ describe('RecordSheet', () => {
     expect(screen.getByRole('button', { name: '早餐' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('选中的视频解码不了时，用文件信息替代黑框，并说明保存后会转文字', async () => {
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:test'),
+      revokeObjectURL: vi.fn(),
+    });
+    const file = new File([new Uint8Array(2 * 1024 * 1024)], 'lunch.mp4', { type: 'video/mp4' });
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'video', file }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/已选好这段视频（2\.0 MB）/)).toBeInTheDocument();
+    expect(await screen.findByText(/无法预览这种视频格式/, {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(screen.getByText(/保存后会自动转成文字/)).toBeInTheDocument();
+  });
+
   it('保存前就能看到拍照 / 录像入口（不再只有保存后才出现）', () => {
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();

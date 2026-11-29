@@ -33,6 +33,11 @@ const MEAL_LABELS: Record<MealType, string> = {
   snack: '加餐',
 };
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 function formatContextTime(at: number): string {
   const date = new Date(at);
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -118,6 +123,8 @@ export function RecordSheet({
   /** 录完语音选择「转成文字」：保存后把转写当正文 */
   const [preferTranscript, setPreferTranscript] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  /** 安卓 webview 解不了 HEVC：别把黑框当预览 */
+  const [videoBroken, setVideoBroken] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const idKey = useRef(newIdempotencyKey());
@@ -146,6 +153,16 @@ export function RecordSheet({
   }, [recording]);
 
   // 录好的语音要能回听
+  useEffect(() => {
+    if (!pendingMedia || pendingMedia.kind !== 'video') {
+      setVideoBroken(false);
+      return;
+    }
+    setVideoBroken(false);
+    const timer = setTimeout(() => setVideoBroken(true), 1_500);
+    return () => clearTimeout(timer);
+  }, [pendingMedia]);
+
   useEffect(() => {
     if (!stagedAudio) {
       setAudioUrl(null);
@@ -494,11 +511,30 @@ export function RecordSheet({
                 <div className="capture-card__preview">
                   {pendingMedia.kind === 'image' ? (
                     <img src={previewSrc ?? undefined} alt="已选好的照片" />
+                  ) : videoBroken ? (
+                    <div className="capture-card__video-fallback">
+                      <span className="capture-card__video-emoji" aria-hidden="true">🎬</span>
+                      <strong>视频已选好（{formatBytes(pendingMedia.file.size)}）</strong>
+                      <span className="muted">
+                        这台设备无法预览这种视频格式；保存后会自动转成文字，视频也会留在后台。
+                      </span>
+                    </div>
                   ) : (
-                    <video src={previewSrc ?? undefined} controls playsInline muted />
+                    <video
+                      src={previewSrc ?? undefined}
+                      controls
+                      playsInline
+                      muted
+                      onLoadedMetadata={() => setVideoBroken(false)}
+                      onError={() => setVideoBroken(true)}
+                    />
                   )}
                   <div className="capture-card__preview-meta">
-                    <span>{pendingMedia.kind === 'image' ? '已选好这张照片' : '已选好这段视频'}</span>
+                    <span>
+                      {pendingMedia.kind === 'image'
+                        ? `已选好这张照片（${formatBytes(pendingMedia.file.size)}）`
+                        : `已选好这段视频（${formatBytes(pendingMedia.file.size)}）`}
+                    </span>
                     <button
                       type="button"
                       className="btn btn-ghost btn-inline"
