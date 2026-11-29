@@ -534,7 +534,7 @@
 
 ### 7.7 `GET /zhiban/h5/media/{id}`
 
-角色：患者会话。授权媒体读取（图片 / 音频 / 视频）。视频可加 `?playback=1`：有 H.264 兼容副本时返回它（安卓 webview 解不了 HEVC 原片），没有则回退原片。图片从本地磁盘流式返回；音视频在 COS 时直接 `302` 到预签名地址（10 分钟有效，不经应用服务器）。本地存储时 `Cache-Control: private, max-age=300`、`Content-Disposition: inline`，`Content-Type` 取元数据（旧记录按图片魔数兜底）。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
+角色：患者会话。授权媒体读取（图片 / 音频 / 视频）。视频可加 `?playback=1`（H.264 兼容副本，安卓 webview 解不了 HEVC 原片）或 `?poster=1`（首帧 JPEG 封面），没有对应副本时回退原片。图片从本地磁盘流式返回；音视频在 COS 时直接 `302` 到预签名地址（10 分钟有效，不经应用服务器）。本地存储时 `Cache-Control: private, max-age=300`、`Content-Disposition: inline`，`Content-Type` 取元数据（旧记录按图片魔数兜底）。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
 
 ### 7.8 疑似重复
 

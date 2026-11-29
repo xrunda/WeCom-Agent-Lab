@@ -113,6 +113,8 @@ export interface MediaRecord {
   transcript?: string;
   /** 视频的兼容播放副本（H.264 MP4）对象 key；安卓 webview 解不了 HEVC 时用它 */
   playbackKey?: string;
+  /** 视频首帧封面（JPEG）对象 key；餐卡缩略图用它 */
+  posterKey?: string;
   attempts: number;
   nextRetryAt?: number;
   errorCode?: string;

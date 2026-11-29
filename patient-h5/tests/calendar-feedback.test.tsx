@@ -149,6 +149,7 @@ describe('CalendarPage（一天三餐）', () => {
               bytes: 1024,
               status: 'done',
               transcript: '这是我中午的牛肉面，然后餐后血糖8.8。',
+              posterKey: 'med_v-poster.jpg',
             },
           ],
         },

@@ -627,6 +627,8 @@ export interface RecordMediaView {
   transcript?: string;
   /** worker 的失败原因，例如 MEDIA_TOO_LONG / EXTRACT_EMPTY */
   errorCode?: string;
+  /** 视频首帧封面对象 key；有则可直接显示缩略图 */
+  posterKey?: string;
   uploadedAt?: number;
 }
 

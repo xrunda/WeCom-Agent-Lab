@@ -439,6 +439,7 @@ H5 端记录的统一实体。
 | `uploadedAt` | number | 是 | 媒体真正落到存储的时刻；直传预留后为空，`POST /media/{id}/uploaded` 确认后回填 |
 | `transcript` | string | 是 | 音频 / 视频的口述转写（≤500 字），由转写 worker 写入；只用于这条记录，不写日志 |
 | `playbackKey` | string | 是 | 视频的 H.264 MP4 兼容副本对象 key，由转写 worker 生成；安卓 webview 播放时优先用它 |
+| `posterKey` | string | 是 | 视频首帧封面（JPEG）对象 key，餐卡缩略图用 |
 | `attempts` | number | 否 | 识别尝试次数，重试调度用 |
 | `nextRetryAt` | number | 是 | 下次重试时刻（指数退避） |
 | `errorCode` | string | 是 | 例如 `RECOGNITION_FAILED` |

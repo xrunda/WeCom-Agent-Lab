@@ -184,6 +184,9 @@ test('视频先转 H.264 副本再转写：playbackKey 落库；转码失败不�
         calls.push(input);
         return Buffer.alloc(4_096, 1);
       },
+      async firstFrameJpeg() {
+        return Buffer.alloc(1_024, 2);
+      },
     },
     extractor: {
       available: async () => true,
@@ -195,6 +198,7 @@ test('视频先转 H.264 副本再转写：playbackKey 落库；转码失败不�
   await worker.tick();
   assert.deepEqual(puts, [
     { key: 'med_voice_1-h264.mp4', bytes: 4_096, type: 'video/mp4' },
+    { key: 'med_voice_1-poster.jpg', bytes: 1_024, type: 'image/jpeg' },
   ]);
   assert.equal(calls[0]?.toString(), 'original-hevc');
 
@@ -365,6 +369,24 @@ test('视频转码：输出 H.264 + faststart，结果过小视为失败', async
   assert.match(joined, /-c:v libx264/);
   assert.match(joined, /-movflags \+faststart/);
   assert.match(joined, /-f mp4 pipe:1/);
+
+  // 首帧封面
+  const posters: string[][] = [];
+  const poster = new FfmpegMediaTranscoder({
+    runner: async (args) => {
+      posters.push(args);
+      return Buffer.alloc(1_024, 1);
+    },
+  });
+  const jpeg = await poster.firstFrameJpeg(Buffer.from('hevc'));
+  assert.equal(jpeg.length, 1_024);
+  assert.match(posters[0]!.join(' '), /-frames:v 1/);
+  assert.match(posters[0]!.join(' '), /-f mjpeg pipe:1/);
+  const noPoster = new FfmpegMediaTranscoder({ runner: async () => Buffer.alloc(10) });
+  await assert.rejects(
+    () => noPoster.firstFrameJpeg(Buffer.from('x')),
+    (error: unknown) => error instanceof WorkerError && error.code === 'POSTER_EMPTY',
+  );
 
   const empty = new FfmpegMediaTranscoder({ runner: async () => Buffer.alloc(10) });
   await assert.rejects(
