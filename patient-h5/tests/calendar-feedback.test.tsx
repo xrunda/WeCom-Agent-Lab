@@ -1,7 +1,9 @@
 /**
- * PH5-05 日历反馈交互：打开详情、三种反馈、未来事项不可提前确认。
+ * H05 日历：一天三餐卡片、记录入口、已记录展示。
+ *
+ * 产品口径：日历不做作息/打卡事项，只回答「今天吃什么、记了没有」。
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,10 +22,10 @@ const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart
 function item(overrides: Record<string, unknown> = {}) {
   return {
     id: 'cal_1',
-    title: '午餐时光',
-    purpose: '按时吃饭',
-    method: '到点吃饭，吃完记一句',
-    scheduledAt: Date.now(),
+    title: '两份蔬菜、主食一拳',
+    purpose: '把蔬菜和主食的量稳定下来',
+    method: '',
+    scheduledAt: new Date(`${todayStr}T12:00:00`).getTime(),
     scheduledDate: todayStr,
     status: 'pending',
     feedbackKind: 'record_meal',
@@ -35,81 +37,81 @@ function item(overrides: Record<string, unknown> = {}) {
 }
 
 function calendarBody(items: unknown[]) {
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() - ((today.getDay() + 6) % 7) + index);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    return { date: key, items: key === todayStr ? items : [] };
-  });
-  return { days, from: days[0].date, to: days[6].date, dailyTip: null };
+  return { days: [{ date: todayStr, items }], from: todayStr, to: todayStr, dailyTip: null };
 }
 
-beforeEach(() => {
-  fetchMock.mockReset();
-});
+function mockApi(options: { items?: unknown[]; records?: unknown[] } = {}): void {
+  fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/me')) {
+      return Promise.resolve(
+        jsonResponse(200, { status: 'plan_active', displayName: null, reminderEnabled: true, serverTime: 0 }),
+      );
+    }
+    if (url.endsWith('/calendar')) {
+      return Promise.resolve(jsonResponse(200, calendarBody(options.items ?? [])));
+    }
+    if (url.includes('/records?date=')) {
+      return Promise.resolve(jsonResponse(200, { items: options.records ?? [] }));
+    }
+    return Promise.resolve(jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'x' } }));
+  });
+}
 
+beforeEach(() => fetchMock.mockReset());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-describe('CalendarPage 反馈', () => {
-  it('点事项打开详情，确认完成后状态更新', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, calendarBody([item()])));
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(200, item({ status: 'done', canFeedback: false })),
-    );
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(200, calendarBody([item({ status: 'done', canFeedback: false })])),
-    );
-
+describe('CalendarPage（一天三餐）', () => {
+  it('只展示三餐卡片，建议来自计划里的餐食事项', async () => {
+    mockApi({ items: [item()] });
     render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
-    await waitFor(() => screen.getByText('午餐时光'));
-    await userEvent.click(screen.getByText('午餐时光'));
 
-    await waitFor(() => expect(screen.getByRole('dialog', { name: '事项详情' })).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: '我完成了' }));
-
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(
-        ([url]) => String(url) === '/zhiban/h5/calendar/items/cal_1/feedback',
-      );
-      expect(call).toBeDefined();
-      expect(JSON.parse(String((call?.[1] as RequestInit).body))).toEqual({
-        kind: 'patient_confirmed',
-      });
-    });
+    await waitFor(() => expect(screen.getByText('今天吃什么')).toBeInTheDocument());
+    expect(screen.getByText('早餐')).toBeInTheDocument();
+    expect(screen.getByText('午餐')).toBeInTheDocument();
+    expect(screen.getByText('晚餐')).toBeInTheDocument();
+    // 作息类事项不再出现在日历里
+    expect(screen.queryByText('固定起床')).not.toBeInTheDocument();
+    expect(screen.getByText(/两份蔬菜、主食一拳/)).toBeInTheDocument();
   });
 
-  it('「需要帮助」提示已转交团队', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, calendarBody([item()])));
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(200, item({ status: 'needs_help', canFeedback: false })),
-    );
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(200, calendarBody([item({ status: 'needs_help', canFeedback: false })])),
-    );
-
+  it('点「记录这一餐」直接打开对应餐次的面板，并显示建议事项', async () => {
+    mockApi({ items: [item()] });
     render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
-    await waitFor(() => screen.getByText('午餐时光'));
-    await userEvent.click(screen.getByText('午餐时光'));
-    await userEvent.click(await screen.findByRole('button', { name: '需要帮助' }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/已告诉团队/)).toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByText('今天吃什么')).toBeInTheDocument());
+    const lunchCard = screen.getByText('午餐').closest('article')!;
+    await userEvent.click(within(lunchCard).getByRole('button', { name: '记录这一餐' }));
+
+    expect(await screen.findByRole('dialog', { name: '记录这一餐' })).toBeInTheDocument();
+    expect(screen.getAllByText(/两份蔬菜、主食一拳/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/落到这一项上/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '午餐' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('未来事项不给反馈按钮（不能提前完成）', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(200, calendarBody([item({ canFeedback: false, scheduledDate: '2099-01-01' })])),
-    );
+  it('已记录的餐次显示食物与「再记一份」', async () => {
+    mockApi({
+      items: [item()],
+      records: [
+        {
+          id: 'rec_1',
+          kind: 'meal',
+          occurredAt: Date.now(),
+          occurredDate: todayStr,
+          submittedAt: Date.now(),
+          content: { mealType: 'lunch', confirmedFoods: [{ name: '牛肉面' }] },
+          mediaIds: [],
+          media: [],
+        },
+      ],
+    });
     render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
-    await waitFor(() => screen.getByText('午餐时光'));
-    await userEvent.click(screen.getByText('午餐时光'));
 
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: '我完成了' })).not.toBeInTheDocument();
-    expect(screen.getByText(/还没到这一天/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/牛肉面/)).toBeInTheDocument());
+    const lunchCard = screen.getByText('午餐').closest('article')!;
+    expect(within(lunchCard).getByRole('button', { name: '再记一份' })).toBeInTheDocument();
   });
 });

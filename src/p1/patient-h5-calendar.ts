@@ -139,10 +139,13 @@ export class CalendarService {
     // 下一项：优先「还没到点」里最近的一条；都过点了就取最晚的一条。
     // 不能退回最早的一条——晚上九点看到「下一件小事：06:30 固定起床」会让人以为页面错了。
     const pendingItems = items.filter((item) => item.status === 'pending');
-    const upcoming = pendingItems
+    // 产品口径：先服务「吃饭」；有餐食/回顾类待办时不让作息打卡占住下一件小事
+    const focusedItems = pendingItems.filter((item) => item.feedbackKind !== 'checkin');
+    const pool = focusedItems.length > 0 ? focusedItems : pendingItems;
+    const upcoming = pool
       .filter((item) => item.scheduledAt >= now)
       .sort((a, b) => a.scheduledAt - b.scheduledAt)[0];
-    const latestPast = [...pendingItems].sort((a, b) => b.scheduledAt - a.scheduledAt)[0];
+    const latestPast = [...pool].sort((a, b) => b.scheduledAt - a.scheduledAt)[0];
     const next = upcoming ?? latestPast ?? null;
     return {
       date: today,

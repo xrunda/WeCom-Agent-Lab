@@ -1,35 +1,34 @@
 /**
- * 健康日历（H05，契约 api §6.2），按设计稿 ui-03 还原：
- * 大标题 → 月份 → 周条 → 问候（竖线强调）→ 进度条 →
- * 带圆形图标的时间轴（右侧为缩略图 / 记录按钮 / 箭头）→ 今日食养提示 → 联系团队。
+ * 健康日历（H05）：一天三餐吃什么、记了没有。
+ *
+ * 产品口径：这一页只做「今天吃了什么 + 今天的备忘」，不做吃喝拉撒全管理。
+ * 计划里的作息/打卡类事项不再铺在这里；每顿饭一张卡片，主按钮只有「记录」。
+ * 没有计划项时也能直接记——用户主动上传数据是好事，不拿规则拦。
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { ApiError, fetchCalendar, fetchMe, submitItemFeedback, type CalendarItemView, type CalendarView } from '../api.ts';
-import { ASSETS } from '../assets.ts';
-import { AssetSlot } from '../components/AssetSlot.tsx';
-import { fetchRecordDetail } from '../api.ts';
-import { MEAL_LABELS, mealTypeForTime } from '../utils/meals.ts';
-import type { RecordMediaView } from '../api.ts';
-import { Icon, type IconName } from '../components/Icon.tsx';
+import {
+  ApiError,
+  fetchCalendar,
+  fetchMe,
+  fetchRecordsForDate,
+  type CalendarItemView,
+  type CalendarView,
+  type MealType,
+  type RecordMediaView,
+  type RecordView,
+} from '../api.ts';
+import { Icon } from '../components/Icon.tsx';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { TabHeader } from '../components/TabHeader.tsx';
-import { almanacLine, almanacOf } from '../utils/almanac.ts';
-import { lunarDayOf } from '../utils/lunar.ts';
-import { nextSolarTerm, solarTermOn } from '../utils/solar-terms.ts';
-import { addMemo, loadMemos, MEMO_LABELS, memosPersistent, memosOn, removeMemo } from '../utils/memos.ts';
+import { addMemo, loadMemos, MEMO_LABELS, memosOn, removeMemo } from '../utils/memos.ts';
 import type { Memo, MemoType } from '../utils/memos.ts';
+import { MEAL_LABELS } from '../utils/meals.ts';
+import { almanacLine, almanacOf } from '../utils/almanac.ts';
 
-const WEEK_LABEL = ['一', '二', '三', '四', '五', '六', '日'];
-
-const STATUS_TEXT: Record<string, string> = {
-  done: '已完成',
-  pending: '待记录',
-  missed: '没做到',
-  needs_help: '需要帮助',
-  cancelled: '已取消',
-};
+const MEALS: MealType[] = ['breakfast', 'lunch', 'dinner'];
+const WEEK_LABEL = ['日', '一', '二', '三', '四', '五', '六'];
 
 function localDate(offset = 0): string {
   const date = new Date();
@@ -39,24 +38,15 @@ function localDate(offset = 0): string {
   ).padStart(2, '0')}`;
 }
 
+function dateLabel(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const parsed = new Date(year!, (month ?? 1) - 1, day ?? 1);
+  return `${month}月${day}日 · 周${WEEK_LABEL[parsed.getDay()]}`;
+}
+
 function formatTime(at: number): string {
   const date = new Date(at);
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-function iconFor(item: CalendarItemView): IconName {
-  if (item.feedbackKind === 'record_meal') return 'bowl';
-  if (item.feedbackKind === 'record_review') return 'moon';
-  return 'run';
-}
-
-function greetingOf(now = new Date()): string {
-  const hour = now.getHours();
-  if (hour < 5) return '夜深了';
-  if (hour < 11) return '早上好';
-  if (hour < 14) return '中午好';
-  if (hour < 18) return '下午好';
-  return '晚上好';
 }
 
 interface Props {
@@ -65,26 +55,29 @@ interface Props {
   onOpenTeam: () => void;
 }
 
-export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Props) {
+interface MealDraft {
+  mealType: MealType;
+  suggestion?: CalendarItemView;
+}
+
+export function CalendarPage({ onUnauthorized, onOpenTeam }: Props) {
   const [calendar, setCalendar] = useState<CalendarView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [records, setRecords] = useState<RecordView[]>([]);
   const [selected, setSelected] = useState<string>(() => localDate());
-  const [detail, setDetail] = useState<CalendarItemView | null>(null);
-  const [recordItem, setRecordItem] = useState<CalendarItemView | null>(null);
-  /** 已回填完成的事项 → 这餐的媒体（缩略图用） */
-  const [itemMedia, setItemMedia] = useState<Record<string, RecordMediaView[]>>({});
-  const requestedThumbs = useRef<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
+  const [mealDraft, setMealDraft] = useState<MealDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [patientName, setPatientName] = useState<string | null>(null);
-  /** week：一周条；month：整月展开 */
-  const [expanded, setExpanded] = useState(false);
   const [memos, setMemos] = useState<Memo[]>(() => loadMemos());
-  const [memoDate, setMemoDate] = useState<string | null>(null);
-  const [memoType, setMemoType] = useState<MemoType>('birthday');
+  const [memoOpen, setMemoOpen] = useState(false);
+  const [memoType, setMemoType] = useState<MemoType>('other');
   const [memoTitle, setMemoTitle] = useState('');
 
-  const load = (): void => {
+  useEffect(() => {
+    fetchMe()
+      .then((me) => setPatientName(me.displayName ?? null))
+      .catch(() => undefined);
+    // 日历只用来拿「今天/这几天建议吃什么」，不铺作息事项
     fetchCalendar()
       .then(setCalendar)
       .catch((err: unknown) => {
@@ -93,162 +86,84 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
           setError(err instanceof Error ? err.message : '加载失败');
         }
       });
-  };
-
-  /** 记录刚保存时媒体还在后台上传：轮询几次，直到缩略图能取到 */
-  const refreshThumbUntilMedia = async (itemId: string, recordId: string): Promise<void> => {
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      try {
-        const detail = await fetchRecordDetail(recordId);
-        const media = (detail.media ?? []).filter(
-          (item) => item.kind === 'image' || item.kind === 'video',
-        );
-        if (media.length > 0) {
-          setItemMedia((prev) => ({ ...prev, [itemId]: detail.media ?? [] }));
-          requestedThumbs.current.add(itemId);
-          return;
-        }
-      } catch {
-        // 下一轮再试
-      }
-    }
-  };
-
-  useEffect(() => {
-    load();
-    fetchMe()
-      .then((me) => setPatientName(me.displayName ?? null))
-      .catch(() => undefined);
   }, [onUnauthorized]);
 
-  const today = localDate();
-  const days = calendar?.days ?? [];
-  const selectedDay = useMemo(
-    () => days.find((day) => day.date === selected) ?? null,
-    [days, selected],
-  );
-  const items = selectedDay?.items ?? [];
-
-
-  // 由记录回填完成的餐：取这餐的媒体做缩略图，不再用设计稿素材顶替
   useEffect(() => {
-    for (const item of items) {
-      if (item.feedbackKind !== 'record_meal' || item.status !== 'done' || !item.recordId) continue;
-      if (requestedThumbs.current.has(item.id)) continue;
-      requestedThumbs.current.add(item.id);
-      void fetchRecordDetail(item.recordId)
-        .then((detail) => {
-          setItemMedia((prev) => ({ ...prev, [item.id]: detail.media ?? [] }));
-        })
-        .catch(() => {
-          setItemMedia((prev) => ({ ...prev, [item.id]: [] }));
-        });
-    }
-  }, [items]);
+    let alive = true;
+    fetchRecordsForDate(selected)
+      .then((items) => {
+        if (alive) setRecords(items);
+      })
+      .catch(() => {
+        if (alive) setRecords([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selected]);
 
-  const done = items.filter((item) => item.status === 'done').length;
-  const total = items.filter((item) => item.status !== 'cancelled').length;
-  const monthLabel = `${Number(selected.slice(0, 4))}年${Number(selected.slice(5, 7))}月`;
-  const nextTerm = useMemo(() => nextSolarTerm(today), [today]);
+  const dayItems = useMemo(() => {
+    const day = calendar?.days.find((item) => item.date === selected);
+    return day?.items ?? [];
+  }, [calendar, selected]);
 
-  /** 切换月份：保留「日」，超出该月天数时取月末 */
-  const shiftMonth = (delta: number): void => {
-    const [yearText, monthText, dayText] = selected.split('-');
-    const year = Number(yearText);
-    const month = Number(monthText) - 1 + delta;
-    const target = new Date(year, month, 1);
-    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-    const day = Math.min(Number(dayText), lastDay);
-    setSelected(
-      `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+  /** 每顿饭取一个「建议」事项：优先待记录的，其次最近的非取消项 */
+  const suggestionFor = (mealType: MealType): CalendarItemView | undefined => {
+    const candidates = dayItems.filter((item) => item.feedbackKind === 'record_meal');
+    if (candidates.length === 0) return undefined;
+    const mealOf = (item: CalendarItemView): MealType => {
+      const hour = new Date(item.scheduledAt).getHours();
+      if (hour < 10) return 'breakfast';
+      if (hour < 15) return 'lunch';
+      return 'dinner';
+    };
+    const matched = candidates.filter((item) => mealOf(item) === mealType);
+    if (matched.length === 0) return undefined;
+    return (
+      matched.find((item) => item.status === 'pending') ??
+      matched.find((item) => item.status !== 'cancelled') ??
+      undefined
     );
   };
 
-  /** 月网格：周一起，固定 6 行，含上下月补位 */
-  const monthCells = useMemo(() => {
-    const year = Number(selected.slice(0, 4));
-    const month = Number(selected.slice(5, 7)) - 1;
-    const first = new Date(year, month, 1);
-    const offset = (first.getDay() + 6) % 7;
-    const start = new Date(year, month, 1 - offset);
-    return Array.from({ length: 42 }, (_, index) => {
-      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-        date.getDate(),
-      ).padStart(2, '0')}`;
-      return { date: key, inMonth: date.getMonth() === month, day: date.getDate() };
-    });
-  }, [selected]);
+  const recordsFor = (mealType: MealType): RecordView[] =>
+    records.filter(
+      (record) =>
+        record.kind === 'meal' &&
+        (record.content as { mealType?: MealType }).mealType === mealType,
+    );
+
+  const thumbOf = (record: RecordView): RecordMediaView | undefined =>
+    (record.media ?? []).find((media) => media.kind === 'image' || media.kind === 'video');
+
+  const foodsText = (record: RecordView): string => {
+    const content = record.content as {
+      confirmedFoods?: Array<{ name: string; portion?: string }>;
+    };
+    const foods = content.confirmedFoods ?? [];
+    if (foods.length > 0) {
+      return foods.map((food) => (food.portion ? `${food.name}（${food.portion}）` : food.name)).join('、');
+    }
+    return '已记录（未填食物）';
+  };
+
+  const addMemoForDay = (): void => {
+    const title = memoTitle.trim();
+    if (!title) return;
+    addMemo({ type: memoType, title, date: selected });
+    setMemos(loadMemos());
+    setMemoTitle('');
+    setMemoOpen(false);
+  };
 
   const dayMemos = memosOn(memos, selected);
 
-  const send = async (
-    item: CalendarItemView,
-    kind: 'patient_confirmed' | 'missed' | 'needs_help',
-  ): Promise<void> => {
-    setBusy(true);
-    try {
-      const updated = await submitItemFeedback({ itemId: item.id, kind });
-      setDetail(updated);
-      setNotice(kind === 'needs_help' ? '已告诉团队，会有人跟进' : '已记录');
-      load();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : '提交失败，请重试');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="page page-calendar">
-      <TabHeader eyebrow={almanacLine(almanacOf())} title="我的健康日历" />
-
-      <div className="cal-month">
-        <button
-          type="button"
-          className="cal-month__nav"
-          aria-label="上个月"
-          onClick={() => shiftMonth(-1)}
-        >
-          ‹
-        </button>
-        {monthLabel}
-        <button
-          type="button"
-          className="cal-month__nav"
-          aria-label="下个月"
-          onClick={() => shiftMonth(1)}
-        >
-          ›
-        </button>
-        <button
-          type="button"
-          className="cal-month__toggle"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? '收起' : '展开月历'}
-        </button>
-      </div>
-
-      <section className="term-next" aria-label="下一个节气">
-        <span className="term-next__bar" aria-hidden="true" />
-        <span className="term-next__name">{nextTerm.name}</span>
-        <span className="term-next__rule" aria-hidden="true" />
-        <span className="term-next__count">
-          {nextTerm.days === 0 ? (
-            <span className="term-next__today">就在今天</span>
-          ) : (
-            <>
-              <span className="term-next__lead">还有</span>
-              <span className="term-next__num">{nextTerm.days}</span>
-              <span className="term-next__unit">天</span>
-            </>
-          )}
-        </span>
-        <span className="term-next__date">{nextTerm.date.slice(5).replace('-', '月')}日</span>
-      </section>
+      <TabHeader
+        title={patientName ? `${patientName}的健康日历` : '我的健康日历'}
+        subtitle={almanacLine(almanacOf(new Date(`${selected}T12:00:00`)))}
+      />
 
       {error && (
         <div className="notice notice-error" role="alert">
@@ -256,224 +171,135 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
         </div>
       )}
 
-      {expanded ? (
-        <div className="month-grid" role="grid" aria-label="本月日历">
-          {WEEK_LABEL.map((label) => (
-            <span className="month-grid__weekday" key={label} role="columnheader">
-              {label}
-            </span>
-          ))}
-          {monthCells.map((cell) => (
-            <DayCell
-              key={cell.date}
-              cell={cell}
-              today={today}
-              selected={selected}
-              memos={memos}
-              onSelect={() => setSelected(cell.date)}
-              onLongPress={() => {
-                setMemoDate(cell.date);
-                setSelected(cell.date);
-              }}
-            />
-          ))}
+      <section className="day-bar">
+        <button
+          type="button"
+          className="day-bar__nav"
+          aria-label="前一天"
+          onClick={() => {
+            const date = new Date(`${selected}T12:00:00`);
+            date.setDate(date.getDate() - 1);
+            setSelected(localDateFrom(date));
+          }}
+        >
+          ‹
+        </button>
+        <div className="day-bar__label">
+          <strong>{dateLabel(selected)}</strong>
+          {selected !== localDate() && (
+            <button type="button" className="link-btn" onClick={() => setSelected(localDate())}>
+              回到今天
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="week-strip" role="row" aria-label="本周">
-          {days.map((day) => {
-            const date = new Date(`${day.date}T00:00:00`);
-            return (
-              <button
-                type="button"
-                key={day.date}
-                className={`week-day ${day.date === today ? 'today' : ''} ${day.date === selected ? 'selected' : ''}`}
-                aria-current={day.date === today ? 'date' : undefined}
-                aria-pressed={day.date === selected}
-                onClick={() => setSelected(day.date)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setMemoDate(day.date);
-                  setSelected(day.date);
-                }}
-              >
-                <span className="wd-label">{WEEK_LABEL[(date.getDay() + 6) % 7]}</span>
-                <span className="wd-date">{date.getDate()}</span>
-                <span className="wd-lunar">{cellLabel(day.date)}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <section className="cal-greeting">
-        <h2>
-          <span className="accent-bar" aria-hidden="true" />
-          {patientName ? `${patientName}，` : ''}
-          {selected === today
-            ? greetingOf()
-            : `${Number(selected.slice(5, 7))}月${Number(selected.slice(8, 10))}日`}
-        </h2>
-        <p className="muted">今天，从一顿从容的早餐开始。</p>
+        <button
+          type="button"
+          className="day-bar__nav"
+          aria-label="后一天"
+          onClick={() => {
+            const date = new Date(`${selected}T12:00:00`);
+            date.setDate(date.getDate() + 1);
+            setSelected(localDateFrom(date));
+          }}
+        >
+          ›
+        </button>
       </section>
 
-      {total > 0 && (
-        <div className="progress-pill">
-          <span>
-            今日食养 {done} / {total} 已完成
-          </span>
-          <span className="progress-pill__bar" aria-hidden="true">
-            <span style={{ width: `${Math.round((done / total) * 100)}%` }} />
-          </span>
+      <section className="section">
+        <div className="section-head">
+          <h2>今天吃什么</h2>
+          <span className="muted">记下吃了什么就行，餐次随时可以改</span>
         </div>
-      )}
 
-      {(
-        <section className="memo-block">
-          <div className="memo-block__head">
-            <span className="memo-block__title">这一天的备忘</span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => {
-                setMemoDate(selected);
-                setMemoTitle('');
-              }}
-            >
-              ＋ 添加备忘
-            </button>
-          </div>
-          {dayMemos.length === 0 ? (
-            <p className="muted memo-block__empty">
-              长按日历上的日期，可以记生日、纪念日或复查安排。
-            </p>
-          ) : (
-            <ul className="memo-list">
-              {dayMemos.map((memo) => (
-                <li className="memo-item" key={memo.id}>
-                  <span className="memo-item__type">{MEMO_LABELS[memo.type]}</span>
-                  <span className="memo-item__title">{memo.title}</span>
-                  <button
-                    type="button"
-                    className="link-btn memo-item__remove"
-                    onClick={() => {
-                      removeMemo(memo.id);
-                      setMemos(loadMemos());
-                    }}
-                  >
-                    删除
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      <ol className="timeline timeline--rich">
-        {items.length === 0 && <li className="timeline__empty muted">这一天还没有安排</li>}
-        {items.map((item) => {
-          const showRecordButton =
-            item.canFeedback && item.feedbackKind === 'record_meal' && item.status === 'pending';
-          const showCheckinButton =
-            item.canFeedback && item.feedbackKind === 'checkin' && item.status === 'pending';
-          const thumb = (itemMedia[item.id] ?? []).find(
-            (media) => media.kind === 'image' || media.kind === 'video',
-          );
+        {MEALS.map((mealType) => {
+          const suggestion = suggestionFor(mealType);
+          const mealRecords = recordsFor(mealType);
           return (
-            <li className="timeline__row timeline__row--rich" key={item.id}>
-              <span className={`timeline__bubble timeline__bubble--${item.status}`}>
-                <Icon name={iconFor(item)} size={20} />
-              </span>
-              <span className="timeline__time">{formatTime(item.scheduledAt)}</span>
+            <article className="meal-card" key={mealType}>
+              <div className="meal-card__head">
+                <span className="meal-card__name">{MEAL_LABELS[mealType]}</span>
+                {suggestion ? (
+                  <span className="meal-card__advice">
+                    {suggestion.title}
+                    {suggestion.method ? `：${suggestion.method}` : suggestion.purpose ? `：${suggestion.purpose}` : ''}
+                  </span>
+                ) : (
+                  <span className="meal-card__advice muted">还没有建议，也可以先记</span>
+                )}
+              </div>
+
+              {mealRecords.map((record) => {
+                const thumb = thumbOf(record);
+                return (
+                  <div className="meal-card__record" key={record.id}>
+                    {thumb ? (
+                      thumb.kind === 'image' ? (
+                        <img className="meal-card__thumb" src={`/zhiban/h5/media/${thumb.id}`} alt={`${MEAL_LABELS[mealType]}记录`} />
+                      ) : (
+                        <video
+                          className="meal-card__thumb"
+                          src={`/zhiban/h5/media/${thumb.id}`}
+                          muted
+                          playsInline
+                          preload="metadata"
+                        />
+                      )
+                    ) : (
+                      <span className="meal-card__thumb meal-card__thumb--empty" aria-hidden="true">
+                        <Icon name="bowl" size={20} />
+                      </span>
+                    )}
+                    <div className="meal-card__record-body">
+                      <span>{foodsText(record)}</span>
+                      <span className="muted">{formatTime(record.occurredAt)} 已记录</span>
+                    </div>
+                  </div>
+                );
+              })}
+
               <button
                 type="button"
-                className="timeline__body timeline__body--button"
-                onClick={() => setDetail(item)}
+                className={`btn ${mealRecords.length > 0 ? 'btn-secondary' : 'btn-primary'} btn-inline meal-card__cta`}
+                onClick={() => setMealDraft({ mealType, ...(suggestion ? { suggestion } : {}) })}
               >
-                <span className="timeline__title">{item.title}</span>
-                {item.method || item.purpose ? (
-                  <span className="timeline__purpose">{item.method ?? item.purpose}</span>
-                ) : null}
-                {item.status !== 'pending' && (
-                  <span className={`chip chip--${item.status}`}>
-                    {STATUS_TEXT[item.status] ?? item.status}
-                  </span>
-                )}
+                {mealRecords.length > 0 ? '再记一份' : '记录这一餐'}
               </button>
-              {item.feedbackKind === 'record_meal' && item.status === 'done' ? (
-                thumb ? (
-                  thumb.kind === 'image' ? (
-                    <img
-                      className="timeline__thumb timeline__thumb--media"
-                      src={`/zhiban/h5/media/${thumb.id}`}
-                      alt="这餐的照片"
-                    />
-                  ) : (
-                    <video
-                      className="timeline__thumb timeline__thumb--media"
-                      src={`/zhiban/h5/media/${thumb.id}`}
-                      muted
-                      playsInline
-                      preload="metadata"
-                      aria-label="这餐的视频"
-                    />
-                  )
-                ) : (
-                  <AssetSlot
-                    id="D01"
-                    ratio="4 / 3"
-                    radius={8}
-                    src={ASSETS.mealHero}
-                    label="餐食记录缩略图"
-                    className="timeline__thumb"
-                  />
-                )
-              ) : showCheckinButton ? (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-inline timeline__cta"
-                  onClick={() => setDetail(item)}
-                >
-                  打卡
-                  <Icon name="chevron" size={14} />
-                </button>
-              ) : showRecordButton ? (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-inline timeline__cta"
-                  onClick={() => setRecordItem(item)}
-                >
-                  记录这一餐
-                  <Icon name="chevron" size={14} />
-                </button>
-              ) : (
-                <Icon name="chevron" size={16} className="timeline__arrow" />
-              )}
-            </li>
+            </article>
           );
         })}
-      </ol>
+      </section>
 
-      {calendar?.dailyTip && (
-        <section className="tip-card">
-          <div className="tip-card__body">
-            <span className="tip-card__pill">今日食养提示</span>
-            <h2>{calendar.dailyTip.title}</h2>
-            <p className="tip-card__text">{calendar.dailyTip.text}</p>
-            <button type="button" className="link-btn tip-card__link" onClick={onBackToNurture}>
-              了解这条安排的食养思路 →
-            </button>
-          </div>
-          <AssetSlot
-            id="I01"
-            ratio="1 / 1"
-            radius={12}
-            src={ASSETS.mealSquare}
-            label="食养配图"
-            className="tip-card__asset"
-          />
-        </section>
-      )}
+      <section className="section">
+        <div className="section-head">
+          <h2>这一天的备忘</h2>
+          <button type="button" className="link-btn" onClick={() => setMemoOpen(true)}>
+            + 添加备忘
+          </button>
+        </div>
+        {dayMemos.length === 0 ? (
+          <p className="muted">记生日、复查、家里的事都可以放这里。</p>
+        ) : (
+          <ul className="memo-list">
+            {dayMemos.map((memo) => (
+              <li className="memo-item" key={memo.id}>
+                <span className="memo-item__type">{MEMO_LABELS[memo.type]}</span>
+                <span className="memo-item__title">{memo.title}</span>
+                <button
+                  type="button"
+                  className="link-btn memo-item__remove"
+                  onClick={() => {
+                    removeMemo(memo.id);
+                    setMemos(loadMemos());
+                  }}
+                >
+                  删除
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="team-line">
         <button type="button" className="link-btn team-line__btn" onClick={onOpenTeam}>
@@ -489,61 +315,30 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
         </div>
       )}
 
-      {detail && (
-        <Sheet open onClose={() => setDetail(null)} label="事项详情">
-            <h2>{detail.title}</h2>
-            <p className="muted">{detail.purpose}</p>
-            {detail.method && <p className="sheet__method">{detail.method}</p>}
-            <p className="muted">
-              {formatTime(detail.scheduledAt)} · {STATUS_TEXT[detail.status] ?? detail.status}
-              {detail.overdue ? ' · 待跟进' : ''}
-            </p>
-            {detail.canFeedback ? (
-              <div className="sheet__actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy}
-                  onClick={() => void send(detail, 'patient_confirmed')}
-                >
-                  我完成了
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy}
-                  onClick={() => void send(detail, 'missed')}
-                >
-                  今天没做到
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => void send(detail, 'needs_help')}
-                >
-                  需要帮助
-                </button>
-              </div>
-            ) : (
-              <p className="muted">
-                {detail.status === 'cancelled'
-                  ? '这一项已被取消，不能再反馈。'
-                  : (detail.scheduledDate ?? '') > localDate()
-                    ? '还没到这一天，暂时不能确认。'
-                    : '这一项已经反馈过了。'}
-              </p>
-            )}
-            <button type="button" className="btn btn-ghost" onClick={() => setDetail(null)}>
-              关闭
-            </button>
-        </Sheet>
+      {mealDraft && (
+        <RecordSheet
+          mode="meal"
+          defaultMealType={mealDraft.mealType}
+          {...(mealDraft.suggestion && mealDraft.suggestion.status === 'pending'
+            ? { linkedCalendarItemId: mealDraft.suggestion.id }
+            : {})}
+          context={{
+            title: mealDraft.suggestion?.title ?? MEAL_LABELS[mealDraft.mealType],
+            scheduledAt: mealDraft.suggestion?.scheduledAt ?? Date.now(),
+          }}
+          onClose={() => setMealDraft(null)}
+          onSaved={(_message) => {
+            setNotice(`${MEAL_LABELS[mealDraft.mealType]}已保存`);
+            setMealDraft(null);
+            void fetchRecordsForDate(selected).then(setRecords).catch(() => undefined);
+          }}
+        />
       )}
 
-      {memoDate && (
-        <Sheet open onClose={() => setMemoDate(null)} label="添加备忘">
+      {memoOpen && (
+        <Sheet open onClose={() => setMemoOpen(false)} label="添加备忘">
           <h2>记一件重要的事</h2>
-          <p className="muted">{memoDate.replace(/-/g, '/')}</p>
+          <p className="muted">{dateLabel(selected)}</p>
           <div className="sheet__row">
             {(Object.keys(MEMO_LABELS) as MemoType[]).map((type) => (
               <button
@@ -563,50 +358,19 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
               id="memo-title"
               value={memoTitle}
               onChange={(event) => setMemoTitle(event.target.value)}
-              placeholder="例如：母亲生日，记得打电话"
+              placeholder="例如：下周三复查"
               maxLength={30}
             />
           </div>
-          {!memosPersistent() && (
-            <p className="muted">本机存储不可用，关闭页面后备忘会丢失。</p>
-          )}
           <div className="sheet__actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!memoTitle.trim()}
-              onClick={() => {
-                addMemo({ date: memoDate, type: memoType, title: memoTitle });
-                setMemos(loadMemos());
-                setMemoDate(null);
-                setMemoTitle('');
-                setNotice('已记下这一天');
-              }}
-            >
+            <button type="button" className="btn btn-primary" onClick={addMemoForDay}>
               保存备忘
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setMemoDate(null)}>
+            <button type="button" className="btn btn-ghost" onClick={() => setMemoOpen(false)}>
               关闭
             </button>
           </div>
         </Sheet>
-      )}
-
-      {recordItem && (
-        <RecordSheet
-          mode="meal"
-          defaultMealType={mealTypeForTime(recordItem.scheduledAt)}
-          linkedCalendarItemId={recordItem.id}
-          context={{ title: recordItem.title, scheduledAt: recordItem.scheduledAt }}
-          onClose={() => setRecordItem(null)}
-          onSaved={(_message, savedRecordId) => {
-            const label = MEAL_LABELS[mealTypeForTime(recordItem.scheduledAt)];
-            setNotice(`已记录 ${formatTime(recordItem.scheduledAt)} ${label}，缩略图已更新`);
-            setRecordItem(null);
-            load();
-            if (savedRecordId) void refreshThumbUntilMedia(recordItem.id, savedRecordId);
-          }}
-        />
       )}
 
       <div className="footer-space" />
@@ -614,86 +378,8 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
   );
 }
 
-/** 格子里的农历/节气短标签 */
-function cellLabel(date: string): string {
-  return solarTermOn(date) ?? lunarDayOf(date).label ?? '';
-}
-
-/**
- * 月历格子。长按 600ms 记备忘；轻点选中。
- * 同时支持右键（桌面）作为长按的等价操作，方便调试与无触屏环境。
- */
-function DayCell({
-  cell,
-  today,
-  selected,
-  memos,
-  onSelect,
-  onLongPress,
-}: {
-  cell: { date: string; inMonth: boolean; day: number };
-  today: string;
-  selected: string;
-  memos: Memo[];
-  onSelect: () => void;
-  onLongPress: () => void;
-}) {
-  const timer = useRef<number | null>(null);
-  const fired = useRef(false);
-
-  const clear = (): void => {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current);
-      timer.current = null;
-    }
-  };
-
-  const start = (): void => {
-    fired.current = false;
-    clear();
-    timer.current = window.setTimeout(() => {
-      fired.current = true;
-      onLongPress();
-    }, 600);
-  };
-
-  const hasMemo = memosOn(memos, cell.date).length > 0;
-  const term = solarTermOn(cell.date);
-  const label = term ?? lunarDayOf(cell.date).label ?? '';
-
-  return (
-    <button
-      type="button"
-      role="gridcell"
-      className={[
-        'day-cell',
-        cell.inMonth ? '' : 'day-cell--outside',
-        cell.date === today ? 'day-cell--today' : '',
-        cell.date === selected ? 'day-cell--selected' : '',
-        term ? 'day-cell--term' : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      aria-current={cell.date === today ? 'date' : undefined}
-      aria-label={`${cell.date}${label ? ` ${label}` : ''}${hasMemo ? ' 有备忘' : ''}`}
-      onPointerDown={start}
-      onPointerUp={clear}
-      onPointerLeave={clear}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        onLongPress();
-      }}
-      onClick={() => {
-        if (fired.current) {
-          fired.current = false;
-          return;
-        }
-        onSelect();
-      }}
-    >
-      <span className="day-cell__solar">{cell.day}</span>
-      <span className="day-cell__lunar">{label}</span>
-      {hasMemo && <span className="day-cell__memo" aria-hidden="true" />}
-    </button>
-  );
+function localDateFrom(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
 }
