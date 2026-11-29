@@ -666,8 +666,11 @@ interface PresignResponse {
 }
 
 /**
- * 上传音频 / 视频：有 COS 时浏览器直传（预签名），否则回退 multipart。
- * 30 秒与 50MB 由服务端再校验一次，这里只负责把时长带上。
+ * 上传音频 / 视频。
+ *
+ * 默认走同源 multipart（浏览器 → 我们自己的服务器 → COS）：企微安卓 webview
+ * 对浏览器直传 COS 的跨域 PUT 不稳定，实测会出现预签名成功、对象却没落下的情况。
+ * `directUpload: true` 才尝试预签名直传（留给支持良好的环境）。
  */
 export async function uploadRecordMedia(input: {
   recordId: string;
@@ -676,6 +679,8 @@ export async function uploadRecordMedia(input: {
   contentType: string;
   /** 浏览器读不到时长时可以不传，服务端转写时从音轨补 */
   durationMs?: number;
+  /** 默认 false：走同源上传，避免 webview 跨域直传失败 */
+  directUpload?: boolean;
 }): Promise<{ mediaId?: string; mode: string }> {
   if (isDemoMode()) {
     demoMedia.set(input.recordId, { kind: input.kind, durationMs: input.durationMs });
@@ -683,29 +688,31 @@ export async function uploadRecordMedia(input: {
     return { mediaId: 'med_demo', mode: 'demo' };
   }
 
-  const presign = await apiRequest<PresignResponse>(`/records/${input.recordId}/media/presign`, {
-    method: 'POST',
-    body: {
-      kind: input.kind,
-      contentType: input.contentType,
-      bytes: input.blob.size,
-      ...(input.durationMs === undefined ? {} : { durationMs: Math.round(input.durationMs) }),
-    },
-  });
-  if (presign.mode === 'cos' && presign.upload && presign.mediaId) {
-    const put = await fetch(presign.upload.url, {
-      method: presign.upload.method ?? 'PUT',
-      headers: presign.upload.headers ?? {},
-      body: input.blob,
+  if (input.directUpload) {
+    const presign = await apiRequest<PresignResponse>(`/records/${input.recordId}/media/presign`, {
+      method: 'POST',
+      body: {
+        kind: input.kind,
+        contentType: input.contentType,
+        bytes: input.blob.size,
+        ...(input.durationMs === undefined ? {} : { durationMs: Math.round(input.durationMs) }),
+      },
     });
-    if (!put.ok) {
-      throw new ApiError(put.status, { code: 'UPLOAD_FAILED', message: '上传失败，请重试' });
+    if (presign.mode === 'cos' && presign.upload && presign.mediaId) {
+      const put = await fetch(presign.upload.url, {
+        method: presign.upload.method ?? 'PUT',
+        headers: presign.upload.headers ?? {},
+        body: input.blob,
+      });
+      if (!put.ok) {
+        throw new ApiError(put.status, { code: 'UPLOAD_FAILED', message: '上传失败，请重试' });
+      }
+      await apiRequest(`/media/${presign.mediaId}/uploaded`, { method: 'POST', body: {} });
+      return { mediaId: presign.mediaId, mode: 'cos' };
     }
-    await apiRequest(`/media/${presign.mediaId}/uploaded`, { method: 'POST', body: {} });
-    return { mediaId: presign.mediaId, mode: 'cos' };
   }
 
-  // 本地存储：走 multipart，服务端按文件头嗅探类型
+  // 同源 multipart：服务端按文件头嗅探类型；COS 模式下服务端再写入对象存储
   const form = new FormData();
   form.append('file', input.blob, input.kind === 'video' ? 'video' : 'audio');
   const query =
