@@ -1,4 +1,4 @@
-import { App, Button, Card, Empty, Image, Modal, Space, Spin, Tag, Typography } from 'antd';
+import { App, Card, Empty, Image, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
 import { listMealLogs, MEAL_TYPE_LABELS, type MealLog } from '../../../mock/meal-logs.ts';
@@ -19,7 +19,6 @@ export function DietTab({ patientId }: { patientId: string }) {
   const { message } = App.useApp();
   const [logs, setLogs] = useState<MealLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,10 +66,21 @@ export function DietTab({ patientId }: { patientId: string }) {
             ? [log.photoUrl]
             : [];
         const multi = photos.length > 1;
+        // 群视频：与患者端 H5 视频卡一致，直接内嵌播放，不再单独放按钮
+        const inlineVideo = log.mediaKind === 'video' && log.videoUrl ? log.videoUrl : null;
         return (
           <Card key={log.id} size="small" className="diet-card">
             <div className="diet-card-body">
-              {photos.length > 0 ? (
+              {inlineVideo ? (
+                <video
+                  className="diet-media__video diet-video-inline"
+                  src={inlineVideo}
+                  controls
+                  playsInline
+                  preload="metadata"
+                />
+              ) : null}
+              {!inlineVideo && photos.length > 0 ? (
                 <Image.PreviewGroup>
                   <div className={multi ? 'diet-photos diet-photos-multi' : 'diet-photos'}>
                     {photos.map((src, index) => (
@@ -139,11 +149,6 @@ export function DietTab({ patientId }: { patientId: string }) {
                     </span>
                   ))}
                 </div>
-                {log.videoUrl ? (
-                  <Button size="small" onClick={() => setVideoUrl(log.videoUrl!)}>
-                    播放客户视频
-                  </Button>
-                ) : null}
                 {log.agentComment && (
                   <Paragraph className="diet-agent-comment">
                     <Text strong>Agent 点评：</Text>
@@ -160,15 +165,6 @@ export function DietTab({ patientId }: { patientId: string }) {
           </Card>
         );
       })}
-      <Modal
-        open={videoUrl !== null}
-        title="客户发来的视频"
-        footer={null}
-        destroyOnHidden
-        onCancel={() => setVideoUrl(null)}
-      >
-        {videoUrl ? <video src={videoUrl} controls autoPlay style={{ width: '100%' }} /> : null}
-      </Modal>
     </div>
   );
 }
