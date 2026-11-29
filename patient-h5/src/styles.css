@@ -3147,3 +3147,100 @@ dialog:modal {
   font-size: 12px;
   color: var(--ink-soft);
 }
+
+/* H05 新的「一天三餐」日历：只回答今天吃什么、记了没有 */
+.day-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f5f7f3;
+}
+
+.day-bar__nav {
+  border: none;
+  background: none;
+  font-size: 22px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  padding: 4px 10px;
+}
+
+.day-bar__label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.meal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid rgba(30, 60, 40, 0.1);
+}
+
+.meal-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.meal-card__name {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.meal-card__advice {
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.meal-card__record {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #f7f9f5;
+}
+
+.meal-card__thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #0b1210;
+  flex-shrink: 0;
+}
+
+.meal-card__thumb--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+  background: #eef2ea;
+}
+
+.meal-card__record-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  min-width: 0;
+}
+
+.meal-card__cta {
+  align-self: flex-start;
+}

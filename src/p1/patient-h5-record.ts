@@ -415,21 +415,20 @@ export class RecordService {
     linkedCalendarItemIds?: string[];
   }): Promise<PatientRecord> {
     const now = this.now();
-    if (input.occurredAt > now) {
-      throw new RecordError('VALIDATION_FAILED', '发生时间不能晚于现在');
-    }
+    // 手机与服务端有时钟偏差，或者患者先拍后记；不拦截，收敛到当前时刻即可
+    const occurredAt = Math.min(input.occurredAt, now);
     if (input.idempotencyKey) {
       const hit = await this.backend.loadIdempotency(input.patientId, input.idempotencyKey, now);
       if (hit) return hit as PatientRecord;
     }
 
-    const occurredDate = localDateOf(input.occurredAt, this.timeZone);
+    const occurredDate = localDateOf(occurredAt, this.timeZone);
     const record: PatientRecord = {
       id: this.ids('rec'),
       tenantId: this.tenantId,
       patientId: input.patientId,
       kind: input.kind,
-      occurredAt: input.occurredAt,
+      occurredAt,
       occurredDate,
       submittedAt: now,
       source: 'patient',

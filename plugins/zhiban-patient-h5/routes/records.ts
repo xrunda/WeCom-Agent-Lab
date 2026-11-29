@@ -467,10 +467,15 @@ export function createRecordRoutes(options: {
       kindRaw === 'meal' || kindRaw === 'evening_review' || kindRaw === 'note'
         ? (kindRaw as RecordKind)
         : undefined;
-    const items = options.records.list(view.session.patientId, {
-      ...(date ? { date } : {}),
-      ...(kind ? { kind } : {}),
-    });
+    const items = options.records
+      .list(view.session.patientId, {
+        ...(date ? { date } : {}),
+        ...(kind ? { kind } : {}),
+      })
+      .map((record) => ({
+        ...record,
+        media: options.records.mediaFor(view.session.patientId, record.id),
+      }));
     ctx.ok(200, { items });
     return true;
   };

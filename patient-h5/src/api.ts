@@ -474,6 +474,8 @@ export interface RecordView {
   content: Record<string, unknown>;
   recognition?: { status: string; candidates: FoodCandidate[] };
   mediaIds: string[];
+  /** 列表与详情都带媒体元数据 */
+  media?: RecordMediaView[];
   duplication?: { status: string; suspectedIds: string[] };
 }
 
@@ -513,6 +515,13 @@ export async function createMealRecord(input: {
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     },
   });
+}
+
+/** 某一天的记录（餐食卡片据此显示「已记录」与缩略图） */
+export async function fetchRecordsForDate(date: string): Promise<RecordView[]> {
+  if (isDemoMode()) return [];
+  const body = await apiRequest<{ items: RecordView[] }>(`/records?date=${encodeURIComponent(date)}`);
+  return body.items;
 }
 
 export async function createEveningReview(input: {

@@ -41,10 +41,13 @@ describe('演示模式', () => {
     await waitFor(() => screen.getByRole('navigation', { name: '主导航' }));
     await userEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: /日历/ }));
     await waitFor(() => {
-      expect(screen.getByText('我的健康日历')).toBeInTheDocument();
+      expect(screen.getByText(/健康日历/)).toBeInTheDocument();
     });
-    await waitFor(() => expect(screen.getByText(/今日食养 1 \/ 4 已完成/)).toBeInTheDocument());
-    expect(screen.getByText('饮食有节，贵在日常')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('今天吃什么')).toBeInTheDocument());
+    expect(screen.getByText('早餐')).toBeInTheDocument();
+    expect(screen.getByText('午餐')).toBeInTheDocument();
+    expect(screen.getByText('晚餐')).toBeInTheDocument();
+    expect(screen.getByText('这一天的备忘')).toBeInTheDocument();
   });
 
   it('食养页按陪伴流展示：今日一条 → 按你的情况 → 慢慢读，且不出搜索框（增强项）', async () => {

@@ -166,18 +166,15 @@ test('关联日历事项时回填完成并记录 recordId', async () => {
   assert.equal(matched[0]!.recordId, record.id);
 });
 
-test('发生时间不能晚于现在', async () => {
+test('发生时间晚于现在不拦截：收敛到当前时刻（手机时钟偏差/先拍后记）', async () => {
   const { service } = setup();
-  await assert.rejects(
-    () =>
-      service.create({
-        patientId: 'pat_a',
-        kind: 'meal',
-        occurredAt: NOW + 60_000,
-        meal: { mealType: 'lunch' },
-      }),
-    (error: unknown) => error instanceof RecordError && error.code === 'VALIDATION_FAILED',
-  );
+  const record = await service.create({
+    patientId: 'pat_a',
+    kind: 'meal',
+    occurredAt: NOW + 60_000,
+    meal: { mealType: 'lunch' },
+  });
+  assert.equal(record.occurredAt, NOW);
 });
 
 test('照片：魔数判定、超大拒绝、JPEG 剥离 Exif', () => {
