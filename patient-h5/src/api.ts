@@ -588,6 +588,156 @@ export async function confirmRecordFoods(
   });
 }
 
+// ---------- 多媒体（MM-01）：视频 / 语音上传与转写 ----------
+
+export type RecordMediaKind = 'image' | 'audio' | 'video';
+export type RecordMediaStatus = 'pending' | 'processing' | 'done' | 'failed' | 'skipped';
+
+export interface RecordMediaView {
+  id: string;
+  kind: RecordMediaKind;
+  mimeType: string;
+  bytes: number;
+  durationMs?: number;
+  status: RecordMediaStatus;
+  /** 口述转写；worker 完成前为空 */
+  transcript?: string;
+  uploadedAt?: number;
+}
+
+export interface RecordDetailView extends RecordView {
+  media?: RecordMediaView[];
+}
+
+/** 演示模式：模拟一次转写，让走查也能看到「你说的」 */
+const demoMedia = new Map<string, { kind: 'audio' | 'video'; durationMs: number }>();
+
+export async function fetchRecordDetail(recordId: string): Promise<RecordDetailView> {
+  if (isDemoMode()) {
+    const hit = demoMedia.get(recordId);
+    return {
+      id: recordId,
+      kind: 'meal',
+      occurredAt: Date.now(),
+      occurredDate: '',
+      submittedAt: Date.now(),
+      content: {},
+      mediaIds: [],
+      media: hit
+        ? [
+            {
+              id: 'med_demo',
+              kind: hit.kind,
+              mimeType: hit.kind === 'video' ? 'video/webm' : 'audio/webm',
+              bytes: 1024,
+              durationMs: hit.durationMs,
+              status: 'done',
+              transcript: '红烧肉、米饭、青菜',
+            },
+          ]
+        : [],
+    };
+  }
+  return apiRequest<RecordDetailView>(`/records/${recordId}`);
+}
+
+interface PresignResponse {
+  mode: string;
+  mediaId?: string;
+  upload?: {
+    url: string;
+    method: 'PUT';
+    headers?: Record<string, string>;
+    expiresAt: number;
+  };
+}
+
+/**
+ * 上传音频 / 视频：有 COS 时浏览器直传（预签名），否则回退 multipart。
+ * 30 秒与 50MB 由服务端再校验一次，这里只负责把时长带上。
+ */
+export async function uploadRecordMedia(input: {
+  recordId: string;
+  kind: 'audio' | 'video';
+  blob: Blob;
+  contentType: string;
+  durationMs: number;
+}): Promise<{ mediaId?: string; mode: string }> {
+  if (isDemoMode()) {
+    demoMedia.set(input.recordId, { kind: input.kind, durationMs: input.durationMs });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { mediaId: 'med_demo', mode: 'demo' };
+  }
+
+  const presign = await apiRequest<PresignResponse>(`/records/${input.recordId}/media/presign`, {
+    method: 'POST',
+    body: {
+      kind: input.kind,
+      contentType: input.contentType,
+      bytes: input.blob.size,
+      durationMs: Math.round(input.durationMs),
+    },
+  });
+  if (presign.mode === 'cos' && presign.upload && presign.mediaId) {
+    const put = await fetch(presign.upload.url, {
+      method: presign.upload.method ?? 'PUT',
+      headers: presign.upload.headers ?? {},
+      body: input.blob,
+    });
+    if (!put.ok) {
+      throw new ApiError(put.status, { code: 'UPLOAD_FAILED', message: '上传失败，请重试' });
+    }
+    await apiRequest(`/media/${presign.mediaId}/uploaded`, { method: 'POST', body: {} });
+    return { mediaId: presign.mediaId, mode: 'cos' };
+  }
+
+  // 本地存储：走 multipart，服务端按文件头嗅探类型
+  const form = new FormData();
+  form.append('file', input.blob, input.kind === 'video' ? 'video' : 'audio');
+  const query = `kind=${input.kind}&durationMs=${Math.round(input.durationMs)}`;
+  const response = await fetch(`/zhiban/h5/records/${input.recordId}/media?${query}`, {
+    method: 'POST',
+    body: form,
+    credentials: 'same-origin',
+  });
+  const body = (await response.json().catch(() => null)) as
+    | { mediaId?: string; error?: ApiErrorBody['error'] }
+    | null;
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      body?.error ?? { code: 'UPLOAD_FAILED', message: '上传失败，请重试' },
+    );
+  }
+  return { mediaId: body?.mediaId, mode: 'server' };
+}
+
+/** 轮询转写结果：worker 每 15s 处理一批，最多等 60s */
+export async function waitForTranscript(
+  recordId: string,
+  options: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<RecordMediaView | undefined> {
+  const timeout = options.timeoutMs ?? 60_000;
+  const interval = options.intervalMs ?? 2_000;
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    try {
+      const detail = await fetchRecordDetail(recordId);
+      const media = (detail.media ?? []).filter(
+        (item) => item.kind === 'audio' || item.kind === 'video',
+      );
+      const done = media.find((item) => item.status === 'done' && item.transcript);
+      if (done) return done;
+      const failed = media.find((item) => item.status === 'failed');
+      if (failed) return failed;
+    } catch {
+      // 轮询失败不打断保存流程，下一轮再试
+    }
+  }
+  return undefined;
+}
+
 // ---------- 专业团队（H10，契约 api §8） ----------
 
 export interface TeamInfo {

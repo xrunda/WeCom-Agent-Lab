@@ -6,7 +6,7 @@
  *
  * 数据来自 /today；无计划时退回状态提示（PRD H03「无计划显示准备中」）。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ApiError, fetchMe, fetchToday } from '../api.ts';
 import type { CalendarItemView, TodayView } from '../api.ts';
@@ -14,6 +14,8 @@ import { AssetSlot } from '../components/AssetSlot.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
+import type { InitialMedia } from '../components/RecordSheet.tsx';
+import { readMediaDuration } from '../utils/media.ts';
 import { TabHeader } from '../components/TabHeader.tsx';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -53,6 +55,12 @@ export function TodayPage({
   const [today, setToday] = useState<TodayView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'meal' | 'review' | null>(null);
+  /** 快门卡带进记录面板的照片 / 视频 */
+  const [captured, setCaptured] = useState<InitialMedia | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const longPressed = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [patientName, setPatientName] = useState<string | null>(null);
   /** /today 未返回陪伴天数时（真实接口 PH5-10 前为 null），用 /me 的值兜底 */
@@ -175,17 +183,82 @@ export function TodayPage({
           <section className="quick-row">
             <button
               type="button"
-              className="quick-card"
+              className="quick-card quick-card--shutter"
               disabled={!today.quickRecord.meal}
-              onClick={() => setSheet('meal')}
+              style={{ backgroundImage: `url(${ASSETS.mealSquare})` }}
+              onPointerDown={() => {
+                longPressed.current = false;
+                if (pressTimer.current) window.clearTimeout(pressTimer.current);
+                pressTimer.current = window.setTimeout(() => {
+                  longPressed.current = true;
+                  videoInputRef.current?.click();
+                }, 350);
+              }}
+              onPointerUp={() => {
+                if (pressTimer.current) {
+                  window.clearTimeout(pressTimer.current);
+                  pressTimer.current = null;
+                }
+                if (!longPressed.current) photoInputRef.current?.click();
+              }}
+              onPointerCancel={() => {
+                if (pressTimer.current) window.clearTimeout(pressTimer.current);
+                pressTimer.current = null;
+              }}
+              onContextMenu={(event) => event.preventDefault()}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  photoInputRef.current?.click();
+                }
+              }}
             >
-              <Icon name="camera" size={30} className="quick-card__icon" />
+              <span className="quick-card__shade" aria-hidden="true" />
               <span className="quick-card__body">
-                <span className="quick-card__title">拍照记餐</span>
-                <span className="quick-card__hint">记录三餐，更了解自己。</span>
+                <span className="quick-card__title">记录这一餐</span>
+                <span className="quick-card__hint">短按拍照 · 长按录像</span>
               </span>
-              <Icon name="chevron" size={16} className="quick-card__arrow" />
+              <Icon name="camera" size={26} className="quick-card__icon quick-card__icon--overlay" />
             </button>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                setCaptured({ kind: 'image', file });
+                setSheet('meal');
+              }}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              capture="environment"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                void (async () => {
+                  try {
+                    const durationMs = await readMediaDuration(file, 'video');
+                    if (durationMs > 30_000) {
+                      setNotice('视频最长 30 秒，请重录或改用拍照');
+                      return;
+                    }
+                    setCaptured({ kind: 'video', file, durationMs });
+                    setSheet('meal');
+                  } catch (err) {
+                    setNotice(err instanceof Error ? err.message : '无法读取这段视频');
+                  }
+                })();
+              }}
+            />
             <button
               type="button"
               className="quick-card quick-card--warm"
@@ -247,9 +320,14 @@ export function TodayPage({
           {...(today?.nextItem && today.nextItem.feedbackKind !== 'checkin'
             ? { linkedCalendarItemId: today.nextItem.id }
             : {})}
-          onClose={() => setSheet(null)}
+          {...(captured ? { initialMedia: captured } : {})}
+          onClose={() => {
+            setSheet(null);
+            setCaptured(null);
+          }}
           onSaved={(message) => {
             setNotice(message);
+            setCaptured(null);
             void fetchToday().then(setToday).catch(() => undefined);
           }}
         />
