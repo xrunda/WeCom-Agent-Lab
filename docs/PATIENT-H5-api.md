@@ -475,6 +475,35 @@
 - 只负责收、校验与存证，识别在队列里做：`status=pending`，由识别 worker 推进为 `processing → done/failed`；转码与重试在后续迭代接入。
 - 一条记录可以挂多个媒体（图 + 音 + 视频），按上传顺序返回。
 
+### 7.2c `POST /zhiban/h5/records/{id}/media/presign`
+
+浏览器直传（COS 存储时使用）。请求 JSON：
+
+```json
+{ "kind": "video", "contentType": "video/webm", "bytes": 1048576, "durationMs": 8000 }
+```
+
+响应 `201`：
+
+```json
+{
+  "mode": "cos",
+  "mediaId": "med_...",
+  "recordId": "rec_...",
+  "upload": { "url": "https://...", "method": "PUT", "headers": { "Content-Type": "video/webm" }, "expiresAt": 1760000000000 },
+  "media": { "id": "med_...", "kind": "video", "status": "pending", "uploadedAt": null }
+}
+```
+
+- 存储是本地磁盘时返回 `200 { "mode": "server" }`，前端回退到 7.2b 的 multipart 上传。
+- `contentType` 必须在白名单内：视频 `video/mp4` / `video/quicktime` / `video/webm`；音频 `audio/webm` / `audio/ogg` / `audio/mp4` / `audio/wav` / `audio/mpeg` / `audio/amr`。
+- 预签名有效期 10 分钟（60–3600 秒可调）；浏览器必须原样带上 `upload.headers`，否则签名不匹配。
+- 预留阶段只校验大小与时长，不写文件；`bytes` 以直传完成后 HEAD 的结果为准。
+
+### 7.2d `POST /zhiban/h5/media/{id}/uploaded`
+
+直传完成回调。服务端 HEAD 对象确认存在，回填真实大小与 `uploadedAt`。响应 `200 { "media": {...} }`；对象不存在返回 `404`（前端应重试上传或提示补录）。
+
 ### 7.3 `GET /zhiban/h5/records/{id}`
 
 角色：患者会话。详情（识别候选 + 确认结果 + 修订历史）。响应 `200`：patient_record，并附带 `media: [media]`（种类、MIME、时长、识别状态），前端按此渲染照片 / 音频 / 视频与「识别中」。识别中返回当前 `recognition.status`，前端轮询 ≤3s；超过 60s 状态置 `timeout`。
@@ -505,7 +534,7 @@
 
 ### 7.7 `GET /zhiban/h5/media/{id}`
 
-角色：患者会话。授权媒体读取（图片 / 音频 / 视频）。`Cache-Control: private, max-age=300`，`Content-Disposition: inline`，`Content-Type` 取元数据中的 MIME（旧记录按图片魔数兜底）。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
+角色：患者会话。授权媒体读取（图片 / 音频 / 视频）。图片从本地磁盘流式返回；音视频在 COS 时直接 `302` 到预签名地址（10 分钟有效，不经应用服务器）。本地存储时 `Cache-Control: private, max-age=300`、`Content-Disposition: inline`，`Content-Type` 取元数据（旧记录按图片魔数兜底）。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
 
 ### 7.8 疑似重复
 

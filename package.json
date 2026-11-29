@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-storage-domain": "0.2.1-rc.5",
+    "cos-nodejs-sdk-v5": "^3.0.0",
     "pdfkit": "^0.17.2",
     "ws": "^8.18.0",
     "zod": "4.4.3"
