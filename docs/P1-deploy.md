@@ -108,6 +108,7 @@ curl -fsS http://127.0.0.1:3080/ >/dev/null && echo alive
 
 - unit 默认 `DSH_HOME=/var/lib/zhiban/dsh-demo`、profile `zhiban-demo`、监听 `127.0.0.1:3080`；与实际安装路径不一致时只改 unit，不动代码。
 - 凭据通过 `EnvironmentFile=-/etc/zhiban/dsh.env`、`/etc/zhiban/demo.env` 注入；文件 `0600 root:root`，`zhiban` 用户无需读权限。
+- 语音转写 worker 依赖服务器上的 `ffmpeg`（`apt-get install -y ffmpeg`）：H5 录音是 webm/opus，识别前要抽 16k 单声道 WAV；缺失时 worker 不启动，媒体保持 `pending`。
 - 媒体对象存储（腾讯云 COS）用 drop-in 注入：把 `deploy/systemd/dsh-zhiban.service.d/50-cos.conf` 放到 `/etc/systemd/system/dsh-zhiban.service.d/`，变量按 `deploy/systemd/oss.env.example` 写进 `/etc/zhiban/oss.env`（`root:zhiban 0640`）。缺文件或变量不全时自动回退本地磁盘；照片始终留在本地，音视频才进 COS。Bucket 保持私有读，CORS 允许页面域名的 `PUT / GET / HEAD`。
 - 进程只监听本机；**不要**改成 `0.0.0.0`，也不要让 Nginx 反代 DSH Web 根路径。
 - `ProtectSystem=strict` + `ReadWritePaths=/var/lib/zhiban`：DSH 只能写数据目录。

@@ -1,0 +1,247 @@
+/**
+ * 语音转写 worker（MM-01）：口述音频 → 转写文本，失败有界重试。
+ *
+ * 不联网：ASR 与 ffmpeg 都是注入的假实现。
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { idFactory } from '../src/p1/ids.ts';
+import {
+  MEDIA_MAX_ATTEMPTS,
+  MemoryRecordBackend,
+  RecordService,
+} from '../src/p1/patient-h5-record.ts';
+import type { MediaRecord, RecordServiceOptions } from '../src/p1/patient-h5-record.ts';
+import { MediaRecognitionWorker, WorkerError } from '../src/p1/media-worker.ts';
+import type { MediaRecognitionDeps } from '../src/p1/media-worker.ts';
+import { FfmpegAudioExtractor } from '../plugins/zhiban-patient-h5/audio-transcode.ts';
+
+const NOW = 1_700_000_000_000;
+
+function media(overrides: Partial<MediaRecord> = {}): MediaRecord {
+  return {
+    id: 'med_voice_1',
+    tenantId: 'tn',
+    patientId: 'pat_a',
+    recordId: 'rec_1',
+    kind: 'audio',
+    mimeType: 'audio/webm',
+    bytes: 1024,
+    durationMs: 8000,
+    source: 'h5',
+    sha256: '',
+    exifStripped: false,
+    status: 'pending',
+    attempts: 0,
+    createdAt: NOW - 1000,
+    updatedAt: NOW - 1000,
+    ...overrides,
+  };
+}
+
+function harness(options: {
+  items?: MediaRecord[];
+  bytes?: Buffer | undefined;
+  transcript?: string | (() => Promise<string>);
+  now?: number;
+} = {}) {
+  let now = options.now ?? NOW;
+  const saved: MediaRecord[] = [];
+  const logs: string[] = [];
+  const pending = options.items ?? [media()];
+  const transcript = options.transcript ?? '今天中午吃了红烧肉和一碗米饭';
+  const deps: MediaRecognitionDeps = {
+    now: () => now,
+    pending: (limit) => pending.filter((item) => item.attempts < MEDIA_MAX_ATTEMPTS).slice(0, limit),
+    storage: {
+      async get() {
+        return 'bytes' in options ? options.bytes : Buffer.from('fake-webm-bytes');
+      },
+    },
+    extractor: {
+      async available() {
+        return true;
+      },
+      async extract() {
+        return { audio: Buffer.from('wav-bytes'), format: 'wav' as const };
+      },
+    },
+    recognizer: {
+      async transcribe() {
+        return typeof transcript === 'function' ? await transcript() : transcript;
+      },
+    },
+    save: async (item) => {
+      saved.push({ ...item });
+      const index = pending.findIndex((entry) => entry.id === item.id);
+      if (index >= 0) pending[index] = { ...item };
+    },
+    log: (line) => logs.push(line),
+  };
+  const worker = new MediaRecognitionWorker(deps);
+  return { worker, saved, logs, pending, advance: (ms: number) => { now += ms; } };
+}
+
+test('转写成功：写 transcript、状态 done、attempts 加一，日志不含正文', async () => {
+  const h = harness();
+  const result = await h.worker.tick();
+  assert.deepEqual(result, { processed: 1, failed: 0 });
+  const final = h.saved[h.saved.length - 1]!;
+  assert.equal(final.status, 'done');
+  assert.equal(final.transcript, '今天中午吃了红烧肉和一碗米饭');
+  assert.equal(final.attempts, 1);
+  assert.equal(final.errorCode, undefined);
+  assert.match(h.logs.join('\n'), /转写完成/);
+  assert.equal(h.logs.join('\n').includes('红烧肉'), false, '日志不含转写正文');
+});
+
+test('转写失败：状态 failed、记错误码、30 秒后重试', async () => {
+  const h = harness({
+    transcript: async () => {
+      const error = new Error('timeout') as Error & { code: string };
+      error.code = 'ASR_TIMEOUT';
+      throw error;
+    },
+  });
+  const result = await h.worker.tick();
+  assert.deepEqual(result, { processed: 1, failed: 1 });
+  const final = h.saved[h.saved.length - 1]!;
+  assert.equal(final.status, 'failed');
+  assert.equal(final.errorCode, 'ASR_TIMEOUT');
+  assert.equal(final.attempts, 1);
+  assert.equal(final.nextRetryAt, NOW + 30_000);
+  assert.match(h.logs.join('\n'), /转写失败/);
+});
+
+test('第 3 次仍失败：不再排重试；识别为空也算失败', async () => {
+  const h = harness({ items: [media({ attempts: 2 })], transcript: '' });
+  await h.worker.tick();
+  const final = h.saved[h.saved.length - 1]!;
+  assert.equal(final.status, 'failed');
+  assert.equal(final.errorCode, 'EMPTY_TRANSCRIPT');
+  assert.equal(final.attempts, 3);
+  assert.equal(final.nextRetryAt, undefined);
+});
+
+test('媒体文件不存在 / 抽取失败：错误码可见，不静默', async () => {
+  const missing = harness({ bytes: undefined });
+  await missing.worker.tick();
+  assert.equal(missing.saved.at(-1)?.errorCode, 'MEDIA_NOT_FOUND');
+
+  const extractFail = harness();
+  extractFail.worker = new MediaRecognitionWorker({
+    now: () => NOW,
+    pending: () => [media()],
+    storage: { get: async () => Buffer.from('x') },
+    extractor: {
+      available: async () => true,
+      extract: async () => {
+        throw new WorkerError('FFMPEG_FAILED', 'bad input');
+      },
+    },
+    recognizer: { transcribe: async () => 'x' },
+    save: async (item) => {
+      extractFail.saved.push({ ...item });
+    },
+  });
+  await extractFail.worker.tick();
+  assert.equal(extractFail.saved.at(-1)?.errorCode, 'FFMPEG_FAILED');
+});
+
+// ---------- 服务层：待识别队列 ----------
+
+function setupService() {
+  let now = NOW;
+  const backend = new MemoryRecordBackend();
+  const options: RecordServiceOptions = {
+    tenantId: 'tn',
+    backend,
+    recognition: { available: false, async recognize() { return null; } },
+    sideEffects: { async createRiskFollowup() {}, async matchCalendarItem() {} },
+    ids: idFactory(() => now),
+    now: () => now,
+  };
+  const service = new RecordService(options);
+  return { service, advance: (ms: number) => { now += ms; } };
+}
+
+test('pendingMedia：只取音视频、按尝试次数与重试时间过滤', async () => {
+  const { service, advance } = setupService();
+  const record = await service.create({
+    patientId: 'pat_a',
+    kind: 'meal',
+    occurredAt: NOW - 60_000,
+    meal: { mealType: 'lunch' },
+  });
+  const audio = await service.attachMedia({
+    patientId: 'pat_a',
+    recordId: record.id,
+    media: { kind: 'audio', mimeType: 'audio/webm', bytes: 10, durationMs: 5000, sha256: '' },
+  });
+  await service.attachPhoto({
+    patientId: 'pat_a',
+    recordId: record.id,
+    media: { mimeType: 'image/jpeg', bytes: 10, sha256: 'x', exifStripped: true },
+  });
+
+  const pending = service.pendingMedia();
+  assert.deepEqual(pending.map((item) => item.id), [audio.media.id]);
+
+  // 失败但还没到重试时间：不取
+  const failed = {
+    ...audio.media,
+    status: 'failed' as const,
+    attempts: 1,
+    nextRetryAt: NOW + 30_000,
+  };
+  await service.saveMedia(failed);
+  assert.equal(service.pendingMedia().length, 0);
+  advance(30_000);
+  assert.equal(service.pendingMedia().length, 1);
+
+  // 用尽次数：不再取
+  await service.saveMedia({ ...failed, attempts: MEDIA_MAX_ATTEMPTS, nextRetryAt: NOW });
+  assert.equal(service.pendingMedia().length, 0);
+});
+
+// ---------- ffmpeg 封装 ----------
+
+test('音频抽取：已是 ASR 格式直接透传，WebM 视频走 ffmpeg 转 16k 单声道 WAV', async () => {
+  const calls: string[][] = [];
+  const extractor = new FfmpegAudioExtractor({
+    runner: async (args, input) => {
+      calls.push(args);
+      if (args[0] === '-version') return Buffer.from('ffmpeg version');
+      assert.equal(input.toString(), 'webm');
+      return Buffer.from('wav');
+    },
+  });
+  assert.equal(await extractor.available(), true);
+
+  const wav = await extractor.extract(Buffer.from('already-wav'), 'audio/wav');
+  assert.equal(wav.format, 'wav');
+  assert.equal(calls.length, 1, '透传不调用 ffmpeg');
+
+  const converted = await extractor.extract(Buffer.from('webm'), 'video/webm');
+  assert.equal(converted.format, 'wav');
+  const joined = calls[1]!.join(' ');
+  assert.match(joined, /-vn -ac 1 -ar 16000 -f wav pipe:1/);
+});
+
+test('音频抽取：ffmpeg 不可用时 available=false；抽不出音轨报 EXTRACT_EMPTY', async () => {
+  const missing = new FfmpegAudioExtractor({
+    runner: async () => {
+      throw new WorkerError('FFMPEG_UNAVAILABLE', 'not found');
+    },
+  });
+  assert.equal(await missing.available(), false);
+
+  const empty = new FfmpegAudioExtractor({
+    runner: async () => Buffer.alloc(0),
+  });
+  await assert.rejects(
+    () => empty.extract(Buffer.from('webm'), 'video/webm'),
+    (error: unknown) => error instanceof WorkerError && error.code === 'EXTRACT_EMPTY',
+  );
+});

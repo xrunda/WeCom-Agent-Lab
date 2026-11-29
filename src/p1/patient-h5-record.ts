@@ -89,6 +89,8 @@ export const MEDIA_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MEDIA_MAX_AV_BYTES = 50 * 1024 * 1024;
 /** 音频 / 视频时长上限（毫秒） */
 export const MEDIA_MAX_AV_DURATION_MS = 30_000;
+/** 识别失败最多尝试次数（含首次） */
+export const MEDIA_MAX_ATTEMPTS = 3;
 
 export interface MediaRecord {
   id: string;
@@ -107,6 +109,8 @@ export interface MediaRecord {
   status: MediaStatus;
   /** 浏览器直传完成时刻；服务端上传路径在写入时即为完成时刻 */
   uploadedAt?: number;
+  /** 音频 / 视频的转写文本（worker 写入）；只用于这餐记录，不进日志 */
+  transcript?: string;
   attempts: number;
   nextRetryAt?: number;
   errorCode?: string;
@@ -679,6 +683,33 @@ export class RecordService {
           item.patientId === patientId &&
           item.id === mediaId,
       );
+  }
+
+  /**
+   * 待识别的音视频：
+   * - 只取 audio / video（图片走原来的 vision 识别）；
+   * - `failed` 且还有重试额度、`nextRetryAt` 已到期的，重新入队；
+   * - 按创建时间升序，防止新消息把老消息饿死。
+   */
+  pendingMedia(limit = 3): MediaRecord[] {
+    const now = this.now();
+    return this.backend
+      .load()
+      .media.filter(
+        (item) =>
+          item.tenantId === this.tenantId &&
+          (item.kind === 'audio' || item.kind === 'video') &&
+          (item.status === 'pending' || item.status === 'processing' || item.status === 'failed') &&
+          item.attempts < MEDIA_MAX_ATTEMPTS &&
+          (item.nextRetryAt === undefined || item.nextRetryAt <= now),
+      )
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .slice(0, limit);
+  }
+
+  /** worker 回写媒体状态（processing / done / failed） */
+  async saveMedia(media: MediaRecord): Promise<void> {
+    await this.backend.putMedia(media);
   }
 
   /** 患者确认/修改候选：只改 confirmedFoods，不动 aiCandidates */

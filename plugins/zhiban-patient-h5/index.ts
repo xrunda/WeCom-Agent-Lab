@@ -53,6 +53,9 @@ import { createPlanRoutes, DomainPlanBackend } from './routes/plan.ts';
 import { createCalendarRoutes } from './routes/calendar.ts';
 import { createRecordRoutes, DomainRecordBackend, FileMediaStore } from './routes/records.ts';
 import { CosMediaStore, readCosConfig } from './media-cos.ts';
+import { FfmpegAudioExtractor } from './audio-transcode.ts';
+import { MediaRecognitionWorker } from '../../src/p1/media-worker.ts';
+import { tencentAsrFromEnv } from '../../src/c2/tencent-asr.ts';
 import { createFollowupRoutes } from './routes/followup.ts';
 import { createContentRoutes } from './routes/content.ts';
 import { ContentService, MemoryContentBackend } from '../../src/p1/patient-h5-content.ts';
@@ -714,5 +717,36 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
     });
 
     log('患者端 H5 接口已注册：/zhiban/h5');
+
+    // 语音转写 worker：口述报备的音频 / 视频 → 腾讯云一句话识别 → media.transcript。
+    // ASR 凭据或 ffmpeg 缺失时不启动，媒体保持 pending，不假装成功。
+    const asrClient = tencentAsrFromEnv();
+    const mediaExtractor = new FfmpegAudioExtractor();
+    const mediaWorker = new MediaRecognitionWorker({
+      now: Date.now,
+      pending: (limit) => recordService.pendingMedia(limit),
+      storage: { get: (id) => mediaStore.get(id) },
+      extractor: mediaExtractor,
+      recognizer: { transcribe: (audio, format) => asrClient.transcribe(audio, format) },
+      save: (media) => recordService.saveMedia(media),
+      log: (line) => log(`[语音转写] ${line}`),
+    });
+    void (async () => {
+      if (!asrClient.available) {
+        log('语音转写 worker 未启动：未配置 TENCENT_ASR_* 凭据');
+        return;
+      }
+      if (!(await mediaExtractor.available())) {
+        log('语音转写 worker 未启动：ffmpeg 不可用');
+        return;
+      }
+      const timer = setInterval(() => {
+        void mediaWorker.tick(3).catch((error: unknown) => {
+          log(`语音转写 worker 异常：${error instanceof Error ? error.message : 'UNKNOWN'}`);
+        });
+      }, 15_000);
+      timer.unref?.();
+      log('语音转写 worker 已启动：每 15s 最多处理 3 条');
+    })();
   });
 }
