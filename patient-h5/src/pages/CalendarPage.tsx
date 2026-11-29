@@ -363,15 +363,26 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
                       ) : (
                         <button
                           type="button"
-                          className="meal-card__thumb meal-card__thumb--play"
+                          className={`meal-card__thumb${thumb.posterKey ? '' : ' meal-card__thumb--play'}`}
                           aria-label="播放这餐的视频或语音"
                           onClick={() => {
                             setPreviewBroken(false);
                             setPreviewMedia(thumb);
                           }}
                         >
-                          <span aria-hidden="true">▶</span>
-                          <span>{thumb.kind === 'video' ? '视频' : '语音'}</span>
+                          {thumb.posterKey ? (
+                            <img
+                              className="meal-card__poster"
+                              src={`/zhiban/h5/media/${thumb.id}?poster=1`}
+                              alt={`${MEAL_LABELS[mealType]}视频封面`}
+                            />
+                          ) : (
+                            <span aria-hidden="true">▶</span>
+                          )}
+                          <span className="meal-card__play-badge" aria-hidden="true">
+                            ▶
+                          </span>
+                          {!thumb.posterKey && <span>{thumb.kind === 'video' ? '视频' : '语音'}</span>}
                         </button>
                       )
                     ) : (

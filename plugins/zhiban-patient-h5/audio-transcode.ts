@@ -51,6 +51,34 @@ export class FfmpegMediaTranscoder {
       runFfmpeg(this.bin, args, input, timeoutMs));
   }
 
+  /** 取视频首帧做封面（JPEG），餐卡缩略图用 */
+  async firstFrameJpeg(input: Buffer): Promise<Buffer> {
+    const jpeg = await this.runner(
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        'pipe:0',
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=320:-2',
+        '-q:v',
+        '4',
+        '-f',
+        'mjpeg',
+        'pipe:1',
+      ],
+      input,
+      20_000,
+    );
+    if (jpeg.length < 512) {
+      throw new WorkerError('POSTER_EMPTY', '没有取到视频封面');
+    }
+    return jpeg;
+  }
+
   async toH264Mp4(input: Buffer): Promise<Buffer> {
     const mp4 = await this.runner(
       [

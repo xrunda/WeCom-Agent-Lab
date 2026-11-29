@@ -37,8 +37,11 @@ export interface MediaRecognitionDeps {
     get(key: string): Promise<Buffer | undefined>;
     put?(key: string, data: Buffer, contentType?: string): Promise<void>;
   };
-  /** 视频转 H.264 副本，供安卓 webview 播放；失败不影响转写 */
-  transcoder?: { toH264Mp4(input: Buffer): Promise<Buffer> };
+  /** 视频转 H.264 副本与首帧封面；失败不影响转写 */
+  transcoder?: {
+    toH264Mp4(input: Buffer): Promise<Buffer>;
+    firstFrameJpeg?(input: Buffer): Promise<Buffer>;
+  };
   extractor: AudioExtractor;
   recognizer: TranscriptRecognizer;
   save(media: MediaRecord): Promise<void>;
@@ -116,6 +119,16 @@ export class MediaRecognitionWorker {
           media.playbackKey = playbackKey;
         } catch {
           this.log(`视频转码失败 media=${tail(media.id)}`);
+        }
+        if (this.deps.transcoder.firstFrameJpeg) {
+          try {
+            const jpeg = await this.deps.transcoder.firstFrameJpeg(bytes);
+            const posterKey = `${media.id}-poster.jpg`;
+            await this.deps.storage.put(posterKey, jpeg, 'image/jpeg');
+            media.posterKey = posterKey;
+          } catch {
+            this.log(`视频封面失败 media=${tail(media.id)}`);
+          }
         }
       }
       const extracted = await this.deps.extractor.extract(bytes, media.mimeType);
