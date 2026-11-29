@@ -477,7 +477,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
             ) : (
               <video
                 className="meal-preview"
-                src={`/zhiban/h5/media/${previewMedia.id}`}
+                src={`/zhiban/h5/media/${previewMedia.id}?playback=1`}
                 controls
                 playsInline
                 autoPlay
@@ -485,7 +485,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
               />
             )
           ) : (
-            <audio className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}`} controls autoPlay />
+            <audio className="meal-preview" src={`/zhiban/h5/media/${previewMedia.id}?playback=1`} controls autoPlay />
           )}
           {previewMedia.transcript ? (
             <p className="muted">你说的：{previewMedia.transcript}</p>

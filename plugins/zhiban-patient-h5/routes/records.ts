@@ -541,10 +541,13 @@ export function createRecordRoutes(options: {
         .list(view.session.patientId)
         .some((item) => item.mediaIds.includes(mediaId));
     if (!owned) throw new H5Error('NOT_FOUND', '媒体不存在');
+    // ?playback=1 优先用 H.264 兼容副本（安卓 webview 解不了 HEVC 原片）
+    const playback = ctx.query.get('playback') === '1';
+    const objectKey = playback && meta?.playbackKey ? meta.playbackKey : mediaId;
     // 图片留在本地（控制台按路径回读）；音视频在对象存储，直接 302 到预签名地址
     const store = meta?.kind === 'image' || meta === undefined ? photoStore : options.media;
     if (store.presignGet) {
-      const url = await store.presignGet(mediaId);
+      const url = await store.presignGet(objectKey);
       if (url) {
         res.writeHead(302, {
           Location: url,
@@ -555,11 +558,13 @@ export function createRecordRoutes(options: {
         return true;
       }
     }
-    const data = await store.get(mediaId);
+    const data = await store.get(objectKey);
     if (!data) throw new H5Error('NOT_FOUND', '媒体不存在');
     const image = meta ? undefined : prepareImage(data);
     const contentType =
-      meta?.mimeType ?? (image?.ok ? image.image.mimeType : 'application/octet-stream');
+      playback && meta?.playbackKey
+        ? 'video/mp4'
+        : meta?.mimeType ?? (image?.ok ? image.image.mimeType : 'application/octet-stream');
     res.writeHead(200, {
       'Content-Type': contentType,
       'Content-Disposition': 'inline',

@@ -33,7 +33,12 @@ export interface TranscriptRecognizer {
 export interface MediaRecognitionDeps {
   now: () => number;
   pending(limit: number): MediaRecord[];
-  storage: { get(key: string): Promise<Buffer | undefined> };
+  storage: {
+    get(key: string): Promise<Buffer | undefined>;
+    put?(key: string, data: Buffer, contentType?: string): Promise<void>;
+  };
+  /** 视频转 H.264 副本，供安卓 webview 播放；失败不影响转写 */
+  transcoder?: { toH264Mp4(input: Buffer): Promise<Buffer> };
   extractor: AudioExtractor;
   recognizer: TranscriptRecognizer;
   save(media: MediaRecord): Promise<void>;
@@ -101,6 +106,17 @@ export class MediaRecognitionWorker {
       const bytes = await this.deps.storage.get(media.id);
       if (!bytes || bytes.length === 0) {
         throw new WorkerError('MEDIA_NOT_FOUND', '媒体文件不存在');
+      }
+      // 先把视频转一份 H.264：安卓 webview 解不了 HEVC，转写与播放互不阻塞
+      if (media.kind === 'video' && this.deps.transcoder && this.deps.storage.put) {
+        try {
+          const mp4 = await this.deps.transcoder.toH264Mp4(bytes);
+          const playbackKey = `${media.id}-h264.mp4`;
+          await this.deps.storage.put(playbackKey, mp4, 'video/mp4');
+          media.playbackKey = playbackKey;
+        } catch {
+          this.log(`视频转码失败 media=${tail(media.id)}`);
+        }
       }
       const extracted = await this.deps.extractor.extract(bytes, media.mimeType);
       // 前端读不到时长时（安卓 webview + HEVC），用 16k 单声道 WAV 的实际长度补上
