@@ -457,9 +457,27 @@
 - 授权撤回 `photo_analysis` 后本接口 `403 CONSENT_REQUIRED`；已有照片可读。
 - 上传失败（网络/超限）不阻塞：记录已在（7.1 先建后传），前端提示重试（A07）。
 
+### 7.2b `POST /zhiban/h5/records/{id}/media?kind=audio|video&durationMs=`
+
+角色：患者会话。`multipart/form-data`（字段名不限）或原始二进制。响应 `201`：
+
+```json
+{
+  "mediaId": "med_...",
+  "recordId": "rec_...",
+  "media": { "id": "med_...", "kind": "video", "mimeType": "video/webm", "bytes": 1048576, "durationMs": 8000, "status": "pending" }
+}
+```
+
+- `kind` 只接受 `audio` / `video`；图片继续走 7.2（照片接口做 EXIF 剥离与识别）。
+- `durationMs` 必填：`0 < ms ≤ 30000`；音频 / 视频 ≤ 50MB。超限或类型不符返回 `422 VALIDATION_FAILED`。
+- MIME 按文件头嗅探，不信任客户端：视频只收 MP4 / MOV / WebM，音频收 MP4 / WebM / OGG / WAV / MP3 / AMR。
+- 只负责收、校验与存证，识别在队列里做：`status=pending`，由识别 worker 推进为 `processing → done/failed`；转码与重试在后续迭代接入。
+- 一条记录可以挂多个媒体（图 + 音 + 视频），按上传顺序返回。
+
 ### 7.3 `GET /zhiban/h5/records/{id}`
 
-角色：患者会话。详情（识别候选 + 确认结果 + 修订历史）。响应 `200`：patient_record。识别中返回当前 `recognition.status`，前端轮询 ≤3s；超过 60s 状态置 `timeout`。
+角色：患者会话。详情（识别候选 + 确认结果 + 修订历史）。响应 `200`：patient_record，并附带 `media: [media]`（种类、MIME、时长、识别状态），前端按此渲染照片 / 音频 / 视频与「识别中」。识别中返回当前 `recognition.status`，前端轮询 ≤3s；超过 60s 状态置 `timeout`。
 
 ### 7.4 `POST /zhiban/h5/records/{id}/confirm`
 
@@ -487,7 +505,7 @@
 
 ### 7.7 `GET /zhiban/h5/media/{id}`
 
-角色：患者会话。授权照片读取。`Cache-Control: private, max-age=300`，`Content-Type` 按魔数。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
+角色：患者会话。授权媒体读取（图片 / 音频 / 视频）。`Cache-Control: private, max-age=300`，`Content-Disposition: inline`，`Content-Type` 取元数据中的 MIME（旧记录按图片魔数兜底）。`404 MEDIA_NOT_FOUND`（不存在或不属于本人，A01）。团队端读取走控制台媒体接口（§12.9）。
 
 ### 7.8 疑似重复
 

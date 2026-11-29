@@ -12,6 +12,74 @@ export type ImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
+/** 音视频容器：只认文件头，不信任客户端声明的 MIME */
+export type MediaContainer = 'webm' | 'ogg' | 'mp4' | 'quicktime' | 'wav' | 'mp3' | 'amr';
+
+/**
+ * 按文件头识别容器。
+ *
+ * iOS Safari 录出来是 video/mp4 或 audio/mp4，安卓 Chrome 是 webm；企微内置浏览器
+ * 两者都可能出现。具体的 audio/*、video/* 前缀由调用方按业务类型（用户选的是音频
+ * 还是视频补录）决定，容器本身不区分。
+ */
+export function detectMediaContainer(buffer: Buffer): MediaContainer | null {
+  if (buffer.length < 12) return null;
+  // EBML（WebM / Matroska）
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) {
+    return 'webm';
+  }
+  // Ogg
+  if (buffer.subarray(0, 4).toString('ascii') === 'OggS') return 'ogg';
+  // ISO BMFF：box size + 'ftyp'，再按 brand 区分 QuickTime / 其他
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buffer.subarray(8, 12).toString('ascii');
+    if (brand === 'qt  ') return 'quicktime';
+    return 'mp4';
+  }
+  // WAV
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WAVE'
+  ) {
+    return 'wav';
+  }
+  // MP3：ID3 标签或帧同步
+  if (buffer.subarray(0, 3).toString('ascii') === 'ID3') return 'mp3';
+  if (buffer[0] === 0xff && (buffer[1]! & 0xe0) === 0xe0) return 'mp3';
+  // AMR（企微语音常见格式）
+  if (buffer.subarray(0, 5).toString('ascii') === '#!AMR') return 'amr';
+  return null;
+}
+
+/** 容器 + 业务类型 → 存库用 MIME；不支持的组合返回 null */
+export function mimeForContainer(
+  container: MediaContainer,
+  kind: 'audio' | 'video',
+): string | null {
+  if (kind === 'video') {
+    if (container === 'webm') return 'video/webm';
+    if (container === 'mp4') return 'video/mp4';
+    if (container === 'quicktime') return 'video/quicktime';
+    return null;
+  }
+  switch (container) {
+    case 'webm':
+      return 'audio/webm';
+    case 'ogg':
+      return 'audio/ogg';
+    case 'mp4':
+      return 'audio/mp4';
+    case 'wav':
+      return 'audio/wav';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'amr':
+      return 'audio/amr';
+    default:
+      return null;
+  }
+}
+
 export function detectImageMime(buffer: Buffer): ImageMime | null {
   if (buffer.length < 12) return null;
   // JPEG: FF D8 FF

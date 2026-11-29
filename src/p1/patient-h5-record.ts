@@ -71,16 +71,45 @@ export interface PatientRecord {
   createdAt: number;
 }
 
+export type MediaKind = 'image' | 'audio' | 'video';
+/** 来源渠道：H5 上传 / 企微归档 */
+export type MediaSource = 'h5' | 'wecom';
+/**
+ * 媒体识别状态机。
+ *
+ * `pending` 排队（音频 / 视频等识别管线接入）→ `processing` → `done` / `failed`；
+ * `skipped` 表示当前没有对应识别能力（例如未配置图片识别）。
+ * 失败可重试（`attempts` / `nextRetryAt` / `errorCode` 留给重试调度）。
+ */
+export type MediaStatus = 'pending' | 'processing' | 'done' | 'failed' | 'skipped';
+
+/** 单张图片上限 */
+export const MEDIA_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** 音频 / 视频上限：30 秒的 H5 录制一般在 10–50MB，超过就不收 */
+export const MEDIA_MAX_AV_BYTES = 50 * 1024 * 1024;
+/** 音频 / 视频时长上限（毫秒） */
+export const MEDIA_MAX_AV_DURATION_MS = 30_000;
+
 export interface MediaRecord {
   id: string;
   tenantId: string;
   patientId: string;
   recordId?: string;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  kind: MediaKind;
+  /** 按文件头嗅探出的 MIME，不信任客户端声明 */
+  mimeType: string;
   bytes: number;
+  /** 音视频时长（毫秒）；图片没有该字段 */
+  durationMs?: number;
+  source: MediaSource;
   sha256: string;
   exifStripped: boolean;
+  status: MediaStatus;
+  attempts: number;
+  nextRetryAt?: number;
+  errorCode?: string;
   createdAt: number;
+  updatedAt: number;
 }
 
 export class RecordError extends Error {
@@ -428,13 +457,13 @@ export class RecordService {
   async attachPhoto(input: {
     patientId: string;
     recordId: string;
-    media: { mimeType: MediaRecord['mimeType']; bytes: number; sha256: string; exifStripped: boolean };
+    media: { mimeType: string; bytes: number; sha256: string; exifStripped: boolean };
   }): Promise<{ record: PatientRecord; recognition: RecordRecognition }> {
     const record = this.get(input.patientId, input.recordId);
     if (record.kind !== 'meal') {
       throw new RecordError('VALIDATION_FAILED', '只有餐食记录可以挂照片');
     }
-    if (input.media.bytes > 10 * 1024 * 1024) {
+    if (input.media.bytes > MEDIA_MAX_IMAGE_BYTES) {
       throw new RecordError('VALIDATION_FAILED', '照片不能超过 10MB');
     }
     const now = this.now();
@@ -443,11 +472,16 @@ export class RecordService {
       tenantId: this.tenantId,
       patientId: input.patientId,
       recordId: record.id,
+      kind: 'image',
       mimeType: input.media.mimeType,
       bytes: input.media.bytes,
+      source: 'h5',
       sha256: input.media.sha256,
       exifStripped: input.media.exifStripped,
+      status: 'pending',
+      attempts: 0,
       createdAt: now,
+      updatedAt: now,
     };
     await this.backend.putMedia(media);
 
@@ -475,6 +509,13 @@ export class RecordService {
           ...(this.recognition.available ? { errorCode: 'RECOGNITION_FAILED' } : {}),
         };
 
+    // 每张媒体的识别状态与记录级摘要是两回事：前者给重试与队列用，后者给页面用
+    media.status = candidates ? 'done' : this.recognition.available ? 'failed' : 'skipped';
+    media.attempts = this.recognition.available ? 1 : 0;
+    if (media.status === 'failed') media.errorCode = 'RECOGNITION_FAILED';
+    media.updatedAt = this.now();
+    await this.backend.putMedia(media);
+
     // 候选写入内容的 aiCandidates，与已确认的分开保存
     if (record.kind === 'meal') {
       const content = record.content as MealContent;
@@ -484,6 +525,88 @@ export class RecordService {
     }
     await this.backend.putRecord(record);
     return { record, recognition: record.recognition };
+  }
+
+  /**
+   * 挂音频 / 视频（#283 前置）：只存证并进入识别队列，不在请求里同步识别。
+   *
+   * 30 秒与 50MB 是 H5 侧的上限；企微来件可能更长，由 MM-03 在入站时截断处理，
+   * 不走这个接口。识别 worker 与 OSS 在后续 PR 接入，这里先把状态机与元数据落好。
+   */
+  async attachMedia(input: {
+    patientId: string;
+    recordId: string;
+    media: {
+      kind: Exclude<MediaKind, 'image'>;
+      mimeType: string;
+      bytes: number;
+      durationMs?: number;
+      sha256: string;
+      source?: MediaSource;
+    };
+  }): Promise<{ record: PatientRecord; media: MediaRecord }> {
+    const record = this.get(input.patientId, input.recordId);
+    const kind = input.media.kind;
+    if (kind !== 'audio' && kind !== 'video') {
+      throw new RecordError('VALIDATION_FAILED', '图片请走照片上传接口');
+    }
+    if (input.media.bytes > MEDIA_MAX_AV_BYTES) {
+      throw new RecordError('VALIDATION_FAILED', '音频 / 视频不能超过 50MB');
+    }
+    const duration = input.media.durationMs;
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+      throw new RecordError('VALIDATION_FAILED', '音频 / 视频需要带上时长');
+    }
+    if (duration > MEDIA_MAX_AV_DURATION_MS) {
+      throw new RecordError('VALIDATION_FAILED', '音频 / 视频最长 30 秒');
+    }
+    const now = this.now();
+    const media: MediaRecord = {
+      id: this.ids('med'),
+      tenantId: this.tenantId,
+      patientId: input.patientId,
+      recordId: record.id,
+      kind,
+      mimeType: input.media.mimeType,
+      bytes: input.media.bytes,
+      durationMs: Math.round(duration),
+      source: input.media.source ?? 'h5',
+      sha256: input.media.sha256,
+      exifStripped: false,
+      // 排队等识别管线（音轨转写 / 关键帧），接口只负责收与存
+      status: 'pending',
+      attempts: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.backend.putMedia(media);
+    record.mediaIds = [...record.mediaIds, media.id];
+    await this.backend.putRecord(record);
+    return { record, media };
+  }
+
+  /** 某条记录挂的全部媒体（含识别状态），给详情页与重试队列用 */
+  mediaFor(patientId: string, recordId: string): MediaRecord[] {
+    const isMine = (item: MediaRecord): boolean =>
+      item.tenantId === this.tenantId &&
+      item.patientId === patientId &&
+      item.recordId === recordId;
+    return this.backend
+      .load()
+      .media.filter(isMine)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /** 按 id 取媒体元数据；回读文件前先确认归属 */
+  mediaById(patientId: string, mediaId: string): MediaRecord | undefined {
+    return this.backend
+      .load()
+      .media.find(
+        (item) =>
+          item.tenantId === this.tenantId &&
+          item.patientId === patientId &&
+          item.id === mediaId,
+      );
   }
 
   /** 患者确认/修改候选：只改 confirmedFoods，不动 aiCandidates */

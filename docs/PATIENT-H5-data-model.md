@@ -378,7 +378,7 @@ H5 端记录的统一实体。
 | `idempotencyKey` | string | 是 | 客户端 `Idempotency-Key`；服务端唯一约束（patientId+key） |
 | `content` | object | 否 | 按 kind 见下 |
 | `recognition` | object | 是 | 照片识别子对象，见下 |
-| `mediaIds` | array<string> | 否 | 关联照片（≤1 张，H06） |
+| `mediaIds` | array<string> | 否 | 关联媒体（图片 / 音频 / 视频，见 §3.9）；H06 原先只允许 1 张照片 |
 | `linkedCalendarItemIds` | array<string> | 否 | 关联事项 |
 | `duplication` | object | 否 | `{ suspectedIds: [], status: "none" \| "suspected" \| "distinct_confirmed" }`；与同日同餐 meal_log/record 的疑似重复 |
 | `revisions` | array<object> | 否 | 更正历史 `[{ content, at, via, note }]`，只追加 |
@@ -420,7 +420,7 @@ H5 端记录的统一实体。
 
 **同日同餐不合并**（PRD §11）：H5 `rec_` 与群 `meal_` 同日同餐并存；读时服务端按 `patientId + mealType + occurredDate` 标记 `duplication.status=suspected`，由团队在控制台确认 `distinct_confirmed`（两条都真实）或发起合并核对；**不自动覆盖**。
 
-### 3.9 h5_media —— 患者照片（元数据）
+### 3.9 h5_media —— 患者媒体（图片 / 音频 / 视频的元数据）
 
 文件存磁盘（路径不对外），元数据入库。读取仅限本人会话或团队 `patient.read`（photo_analysis 撤回后仍可读原图，识别停止——见 §5）。
 
@@ -430,14 +430,22 @@ H5 端记录的统一实体。
 | `tenantId` | string | 否 | |
 | `patientId` | string | 否 | |
 | `recordId` | string | 是 | 所属 `rec_` |
-| `mimeType` | string | 否 | 仅 `image/jpeg` / `image/png` / `image/webp` |
-| `bytes` | number | 否 | ≤ 10MB；服务端压缩后重算 |
+| `kind` | enum | 否 | `image` / `audio` / `video`（MM-01 #282 新增） |
+| `mimeType` | string | 否 | 按文件头嗅探：图片 `image/jpeg/png/webp`；音频 `audio/webm/ogg/mp4/wav/mpeg/amr`；视频 `video/mp4/quicktime/webm` |
+| `bytes` | number | 否 | 图片 ≤ 10MB；音频 / 视频 ≤ 50MB |
+| `durationMs` | number | 是 | 音视频时长，≤ 30 秒；图片无该字段 |
+| `source` | enum | 否 | `h5`（患者上传）/ `wecom`（企微归档） |
+| `status` | enum | 否 | 识别状态机 `pending` / `processing` / `done` / `failed` / `skipped`；音频 / 视频先落 `pending`，由识别 worker 推进 |
+| `attempts` | number | 否 | 识别尝试次数，重试调度用 |
+| `nextRetryAt` | number | 是 | 下次重试时刻（指数退避） |
+| `errorCode` | string | 是 | 例如 `RECOGNITION_FAILED` |
 | `sha256` | string | 否 | 完整性校验 |
-| `exifStripped` | boolean | 否 | 入库剥离 GPS/拍摄设备元数据后恒 `true` |
-| `createdAt` | number | 否 | |
-| `deletedAt` | number | 是 | 删除申请处理后软删 |
+| `exifStripped` | boolean | 否 | 图片入库剥离 GPS/拍摄设备元数据后恒 `true`；音视频恒 `false` |
+| `createdAt` / `updatedAt` | number | 否 | |
 
-- 读取走 `GET /zhiban/h5/media/{id}`（本人）与控制台媒体接口（团队），`Cache-Control: private, max-age=300`；**不得**存为公开静态资源。
+- 读取走 `GET /zhiban/h5/media/{id}`（本人）与控制台媒体接口（团队），`Content-Type` 取元数据里的 MIME，`Cache-Control: private, max-age=300`；**不得**存为公开静态资源。
+- 当前落盘在 `mediaRootDir`；切 OSS 是存储层配置，元数据不变（MM-01 后续）。
+- 识别 worker、转码（webm/opus → ASR 格式、视频抽音轨/关键帧）与重试在后续 PR 接入；本 PR 只保证「收得下、存得住、状态可查」。
 
 ### 3.10 followup_request —— 跟进请求（团队任务）
 

@@ -4,13 +4,18 @@
  * 关键顺序：先建文字记录，再传照片。照片上传/识别失败只影响 recognition 状态，
  * 已保存的记录不会因此丢失（A07）。
  */
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { H5Error } from '../../../src/p1/patient-h5.ts';
-import { prepareImage } from '../../../src/p1/patient-h5-media.ts';
+import {
+  detectMediaContainer,
+  mimeForContainer,
+  prepareImage,
+} from '../../../src/p1/patient-h5-media.ts';
 import { RecordError } from '../../../src/p1/patient-h5-record.ts';
-import type { RecordKind, RecordService } from '../../../src/p1/patient-h5-record.ts';
+import type { MediaRecord, RecordKind, RecordService } from '../../../src/p1/patient-h5-record.ts';
 import type { H5RouteExtension } from '../http.ts';
 
 export interface MediaStore {
@@ -124,6 +129,8 @@ export class MemoryMediaStore implements MediaStore {
 }
 
 const MAX_UPLOAD = 12 * 1024 * 1024;
+/** 音视频上限 50MB，读 body 时留 1MB 给 multipart 头 */
+const MAX_AV_UPLOAD = 51 * 1024 * 1024;
 
 function toH5Error(error: unknown): never {
   if (error instanceof RecordError) {
@@ -246,6 +253,66 @@ export function createRecordRoutes(options: {
     return true;
   };
 
+  /**
+   * POST /records/:id/media?kind=audio|video&durationMs=12345
+   *
+   * 音频 / 视频只负责收、校验与存证，识别在队列里做（MM-01 之后接 worker）。
+   * 30 秒与 50MB 是患者端录制上限；企微来件不走这个接口。
+   */
+  const attachMedia: H5RouteExtension = async (req, _res, ctx) => {
+    const match = /^\/records\/([^/]+)\/media$/.exec(ctx.path);
+    if (!match || ctx.method !== 'POST') return false;
+    ctx.checkOrigin();
+    const view = await ctx.requireSession();
+    const kindRaw = ctx.query.get('kind');
+    if (kindRaw !== 'audio' && kindRaw !== 'video') {
+      throw new H5Error('VALIDATION_FAILED', 'kind 必须是 audio 或 video', [
+        { field: 'kind', issue: 'invalid' },
+      ]);
+    }
+    const durationRaw = ctx.query.get('durationMs');
+    const durationMs = durationRaw === null ? undefined : Number(durationRaw);
+    const raw = await ctx.readRawBody(MAX_AV_UPLOAD);
+    const contentType = String(req.headers['content-type'] ?? 'application/octet-stream');
+    const body = extractImageBody(raw, contentType);
+    if (!body || body.length === 0) {
+      throw new H5Error('VALIDATION_FAILED', '没有收到音视频数据', [{ field: 'file', issue: 'empty' }]);
+    }
+    const container = detectMediaContainer(body);
+    const mimeType = container ? mimeForContainer(container, kindRaw) : null;
+    if (!container || !mimeType) {
+      throw new H5Error(
+        'VALIDATION_FAILED',
+        kindRaw === 'video'
+          ? '只支持 MP4 / MOV / WebM 视频'
+          : '只支持 MP4 / WebM / OGG / WAV / MP3 / AMR 音频',
+        [{ field: 'file', issue: 'unsupported' }],
+      );
+    }
+    try {
+      const result = await options.records.attachMedia({
+        patientId: view.session.patientId,
+        recordId: match[1]!,
+        media: {
+          kind: kindRaw,
+          mimeType,
+          bytes: body.length,
+          ...(durationMs === undefined ? {} : { durationMs }),
+          sha256: createHash('sha256').update(body).digest('hex'),
+        },
+      });
+      await options.media.put(result.media.id, body);
+      ctx.ok(201, {
+        mediaId: result.media.id,
+        media: result.media,
+        recordId: result.record.id,
+      });
+    } catch (error) {
+      toH5Error(error);
+    }
+    return true;
+  };
+
   /** POST /records/:id/confirm */
   const confirm: H5RouteExtension = async (_req, _res, ctx) => {
     const match = /^\/records\/([^/]+)\/confirm$/.exec(ctx.path);
@@ -274,13 +341,17 @@ export function createRecordRoutes(options: {
     return true;
   };
 
-  /** GET /records/:id */
+  /** GET /records/:id —— 附带全部媒体元数据（种类、时长、识别状态） */
   const detail: H5RouteExtension = async (_req, _res, ctx) => {
     const match = /^\/records\/([^/]+)$/.exec(ctx.path);
     if (!match || ctx.method !== 'GET') return false;
     const view = await ctx.requireSession();
     try {
-      ctx.ok(200, options.records.get(view.session.patientId, match[1]!));
+      const record = options.records.get(view.session.patientId, match[1]!);
+      ctx.ok(200, {
+        ...record,
+        media: options.records.mediaFor(view.session.patientId, record.id),
+      });
     } catch (error) {
       toH5Error(error);
     }
@@ -349,20 +420,31 @@ export function createRecordRoutes(options: {
     return true;
   };
 
-  /** GET /media/:id —— 本人鉴权读取 */
+  /** GET /media/:id —— 本人鉴权读取；图片、音频、视频共用 */
   const media: H5RouteExtension = async (_req, res, ctx) => {
     const match = /^\/media\/([^/]+)$/.exec(ctx.path);
     if (!match || ctx.method !== 'GET') return false;
     const view = await ctx.requireSession();
-    const record = options.records
-      .list(view.session.patientId)
-      .find((item) => item.mediaIds.includes(match[1]!));
-    if (!record) throw new H5Error('NOT_FOUND', '照片不存在');
-    const data = await options.media.get(match[1]!);
-    if (!data) throw new H5Error('NOT_FOUND', '照片不存在');
-    const mime = prepareImage(data);
+    const mediaId = match[1]!;
+    const meta: MediaRecord | undefined = options.records.mediaById(
+      view.session.patientId,
+      mediaId,
+    );
+    // 旧记录：媒体元数据可能在迁移前写入，仍然按 mediaIds 校验归属
+    const owned =
+      meta !== undefined ||
+      options.records
+        .list(view.session.patientId)
+        .some((item) => item.mediaIds.includes(mediaId));
+    if (!owned) throw new H5Error('NOT_FOUND', '媒体不存在');
+    const data = await options.media.get(mediaId);
+    if (!data) throw new H5Error('NOT_FOUND', '媒体不存在');
+    const image = meta ? undefined : prepareImage(data);
+    const contentType =
+      meta?.mimeType ?? (image?.ok ? image.image.mimeType : 'application/octet-stream');
     res.writeHead(200, {
-      'Content-Type': mime.ok ? mime.image.mimeType : 'application/octet-stream',
+      'Content-Type': contentType,
+      'Content-Disposition': 'inline',
       'Cache-Control': 'private, max-age=300',
       'Content-Length': data.length,
       'X-Request-Id': ctx.requestId,
@@ -371,5 +453,5 @@ export function createRecordRoutes(options: {
     return true;
   };
 
-  return [photo, confirm, detail, correct, list, media, archiveMealPhoto, create];
+  return [photo, attachMedia, confirm, detail, correct, list, media, archiveMealPhoto, create];
 }
