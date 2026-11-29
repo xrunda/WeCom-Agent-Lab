@@ -289,6 +289,8 @@ export interface CalendarItemView {
   feedbackKind: 'checkin' | 'record_meal' | 'record_review';
   overdue: boolean;
   cancelReason?: string | null;
+  /** 由记录回填完成的事项带上记录 id，用来取这餐的缩略图 */
+  recordId?: string | null;
   /** 今天及以前、未取消、未完成时才可反馈（未来事项不可提前完成） */
   canFeedback?: boolean;
 }

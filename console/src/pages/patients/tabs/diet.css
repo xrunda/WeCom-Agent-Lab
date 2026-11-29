@@ -73,3 +73,28 @@
     flex-direction: column;
   }
 }
+
+/* H5 音视频：控制台直接回放，图片仍走上方的照片预览 */
+.diet-media {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.diet-media__video {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+  background: #0b1210;
+}
+
+.diet-media__audio {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diet-media__audio audio {
+  width: 100%;
+}

@@ -78,7 +78,7 @@ import type {
   Patient,
   PatientSex,
 } from '../../src/p1/types.ts';
-import { mealLogView, sniffImageMediaType, type MealLogRecord } from '../../src/p1/vision.ts';
+import { mealLogView, sniffImageMediaType, type MealLogMediaView, type MealLogRecord } from '../../src/p1/vision.ts';
 
 import { WecomOAuthClient } from '../../src/p1/wecom-oauth.ts';
 import { ConsoleAuthService, publicAccount } from './auth.ts';
@@ -180,6 +180,22 @@ interface PatientGroupViewLike {
 }
 
 /** zhiban-patient 暴露给控制台的最小沙盒接口 */
+/** zhiban-patient-h5 提供的媒体读取入口；未安装时为空 */
+interface H5MediaApiLike {
+  recordMediaFor(
+    patientId: string,
+    recordId: string,
+  ): Array<{
+    id: string;
+    kind: 'image' | 'audio' | 'video';
+    mimeType: string;
+    durationMs?: number;
+    status?: string;
+    transcript?: string;
+  }>;
+  mediaPlayUrl(mediaId: string): Promise<string | null>;
+}
+
 interface PatientApiLike {
   applySettings?(patch: { agentName?: string; patientTerm?: string; tone?: string }): void;
   /** Agent 设定页展示当前注入的系统提示词（只读） */
@@ -1147,25 +1163,49 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
     router.add(
       'GET',
       '/patients/:id/meal-logs',
-      (rc) => {
+      async (rc) => {
         tenantActor(rc);
         const patientApi = ctx.get<PatientApiLike>('zhibanPatient');
         const patient = patientApi?.getPatient?.(rc.params.id!);
         if (!patient) throw new ConsoleError('NOT_FOUND', '患者不存在');
         const from = parseTime(rc.query.get('from'), 'from');
         const to = parseTime(rc.query.get('to'), 'to');
-        const items = (patientApi?.listMealLogs?.(patient.id) ?? [])
-          .filter(
-            (log) =>
-              (from === undefined || log.createdAt >= from) &&
-              (to === undefined || log.createdAt <= to),
-          )
-          .map((log) => {
+        const h5Media = ctx.get<H5MediaApiLike>('zhibanPatientH5Media');
+        const logs = (patientApi?.listMealLogs?.(patient.id) ?? []).filter(
+          (log) =>
+            (from === undefined || log.createdAt >= from) &&
+            (to === undefined || log.createdAt <= to),
+        );
+        const items = await Promise.all(
+          logs.map(async (log) => {
             const photoUrls = mealPhotoPaths(log).map((_, index) =>
               mealPhotoUrl(patient.id, log.id, index),
             );
-            return mealLogView(log, photoUrls[0], photoUrls);
-          });
+            // H5 音视频在对象存储里：给控制台预签名地址，图片仍走鉴权照片接口
+            const media: MealLogMediaView[] = [];
+            if (h5Media && log.source === 'h5' && log.h5RecordId) {
+              for (const item of h5Media.recordMediaFor(patient.id, log.h5RecordId)) {
+                if (item.kind === 'image') continue;
+                let url: string | null = null;
+                try {
+                  url = await h5Media.mediaPlayUrl(item.id);
+                } catch {
+                  url = null;
+                }
+                if (!url) continue;
+                media.push({
+                  id: item.id,
+                  kind: item.kind,
+                  mimeType: item.mimeType,
+                  ...(item.durationMs ? { durationMs: item.durationMs } : {}),
+                  ...(item.transcript ? { transcript: item.transcript } : {}),
+                  url,
+                });
+              }
+            }
+            return mealLogView(log, photoUrls[0], photoUrls, media);
+          }),
+        );
         respond(
           rc,
           200,

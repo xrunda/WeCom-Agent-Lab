@@ -572,6 +572,21 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
       mediaPathOf: (mediaId) => fileStore.pathOf(mediaId),
     });
 
+    // 控制台「饮食记录」读取 H5 媒体：图片仍走本地鉴权接口，音视频给预签名地址
+    ctx.provide('zhibanPatientH5Media', {
+      recordMediaFor: (patientId: string, recordId: string) =>
+        recordService.mediaFor(patientId, recordId).map((media) => ({
+          id: media.id,
+          kind: media.kind,
+          mimeType: media.mimeType,
+          ...(media.durationMs ? { durationMs: media.durationMs } : {}),
+          status: media.status,
+          ...(media.transcript ? { transcript: media.transcript } : {}),
+        })),
+      mediaPlayUrl: async (mediaId: string) =>
+        mediaStore instanceof CosMediaStore ? await mediaStore.presignGet(mediaId) : null,
+    });
+
     const prefsStore = new MemoryReminderPrefsStore();
     const reminderBackend = reminderTable
       ? {

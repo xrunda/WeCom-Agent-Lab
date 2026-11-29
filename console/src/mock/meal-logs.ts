@@ -30,6 +30,15 @@ export interface MealLog {
   sandbox: boolean;
   /** 来源：群消息提取 或 患者端 H5 记录 */
   source?: 'wecom_archive' | 'h5';
+  /** H5 音视频（COS 预签名地址），控制台可直接回放 */
+  media?: Array<{
+    id: string;
+    kind: 'image' | 'audio' | 'video';
+    mimeType: string;
+    durationMs?: number;
+    url: string;
+    transcript?: string;
+  }>;
   createdAt: number;
 }
 
