@@ -93,6 +93,13 @@ export class MediaRecognitionWorker {
         throw new WorkerError('MEDIA_NOT_FOUND', '媒体文件不存在');
       }
       const extracted = await this.deps.extractor.extract(bytes, media.mimeType);
+      // 前端读不到时长时（安卓 webview + HEVC），用 16k 单声道 WAV 的实际长度补上
+      if (media.durationMs === undefined && extracted.format === 'wav') {
+        media.durationMs = Math.round((extracted.audio.length / 32_000) * 1000);
+        if (media.durationMs > 30_000) {
+          throw new WorkerError('MEDIA_TOO_LONG', '音频 / 视频超过 30 秒');
+        }
+      }
       const transcript = (await this.deps.recognizer.transcribe(extracted.audio, extracted.format)).trim();
       if (transcript === '') {
         throw new WorkerError('EMPTY_TRANSCRIPT', '没有识别出语音内容');
@@ -142,6 +149,7 @@ export class WorkerError extends Error {
 
 /** 输入本身有问题（没音轨、没听到人声、格式损坏）时不重试 */
 const NON_RETRYABLE = new Set([
+  'MEDIA_TOO_LONG',
   'EMPTY_TRANSCRIPT',
   'EXTRACT_EMPTY',
   'FFMPEG_FAILED',

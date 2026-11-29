@@ -25,7 +25,6 @@ import {
 } from '../api.ts';
 import { isAudioRecordingSupported, startAudioRecording } from '../utils/recorder.ts';
 import type { AudioRecording, RecordingHandle } from '../utils/recorder.ts';
-import { readMediaDuration } from '../utils/media.ts';
 
 const MEAL_LABELS: Record<MealType, string> = {
   breakfast: '早餐',
@@ -258,13 +257,12 @@ export function RecordSheet({
         );
         return;
       }
-      const durationMs = media.durationMs ?? 0;
       await uploadRecordMedia({
         recordId: id,
         kind: 'video',
         blob: media.file,
         contentType: media.file.type || 'video/mp4',
-        durationMs,
+        ...(media.durationMs === undefined ? {} : { durationMs: media.durationMs }),
       });
       setMediaState('视频已保存，正在听你说的话…');
       void followTranscript(id);
@@ -281,7 +279,13 @@ export function RecordSheet({
       return;
     }
     if (result.status === 'failed') {
-      setMediaState('这段没听清，可以再补一句，或者自己填写');
+      setMediaState(
+        result.errorCode === 'MEDIA_TOO_LONG'
+          ? '这段超过 30 秒，请重录一段短的'
+          : result.errorCode === 'EXTRACT_EMPTY'
+            ? '这段里没有声音，可以补一句或改用文字'
+            : '这段没听清，可以再补一句，或者自己填写',
+      );
       return;
     }
     if (result.transcript) {
@@ -336,17 +340,9 @@ export function RecordSheet({
       else setPendingMedia({ kind: 'image', file });
       return;
     }
-    try {
-      const durationMs = await readMediaDuration(file, 'video');
-      if (durationMs > 30_000) {
-        setMediaState('视频最长 30 秒，请重录或改用拍照');
-        return;
-      }
-      if (recordId) await uploadSelectedMedia(recordId, { kind: 'video', file, durationMs });
-      else setPendingMedia({ kind: 'video', file, durationMs });
-    } catch (err) {
-      setMediaState(err instanceof Error ? err.message : '无法读取这段视频');
-    }
+    // 不在这里读时长：安卓 webview 解不了 HEVC 元数据会卡死，时长交给服务端从音轨判断
+    if (recordId) await uploadSelectedMedia(recordId, { kind: 'video', file });
+    else setPendingMedia({ kind: 'video', file });
   };
 
   const toggleRecording = async (): Promise<void> => {

@@ -604,6 +604,8 @@ export interface RecordMediaView {
   status: RecordMediaStatus;
   /** 口述转写；worker 完成前为空 */
   transcript?: string;
+  /** worker 的失败原因，例如 MEDIA_TOO_LONG / EXTRACT_EMPTY */
+  errorCode?: string;
   uploadedAt?: number;
 }
 
@@ -612,7 +614,7 @@ export interface RecordDetailView extends RecordView {
 }
 
 /** 演示模式：模拟一次转写，让走查也能看到「你说的」 */
-const demoMedia = new Map<string, { kind: 'audio' | 'video'; durationMs: number }>();
+const demoMedia = new Map<string, { kind: 'audio' | 'video'; durationMs?: number }>();
 
 export async function fetchRecordDetail(recordId: string): Promise<RecordDetailView> {
   if (isDemoMode()) {
@@ -663,7 +665,8 @@ export async function uploadRecordMedia(input: {
   kind: 'audio' | 'video';
   blob: Blob;
   contentType: string;
-  durationMs: number;
+  /** 浏览器读不到时长时可以不传，服务端转写时从音轨补 */
+  durationMs?: number;
 }): Promise<{ mediaId?: string; mode: string }> {
   if (isDemoMode()) {
     demoMedia.set(input.recordId, { kind: input.kind, durationMs: input.durationMs });
@@ -677,7 +680,7 @@ export async function uploadRecordMedia(input: {
       kind: input.kind,
       contentType: input.contentType,
       bytes: input.blob.size,
-      durationMs: Math.round(input.durationMs),
+      ...(input.durationMs === undefined ? {} : { durationMs: Math.round(input.durationMs) }),
     },
   });
   if (presign.mode === 'cos' && presign.upload && presign.mediaId) {
@@ -696,7 +699,9 @@ export async function uploadRecordMedia(input: {
   // 本地存储：走 multipart，服务端按文件头嗅探类型
   const form = new FormData();
   form.append('file', input.blob, input.kind === 'video' ? 'video' : 'audio');
-  const query = `kind=${input.kind}&durationMs=${Math.round(input.durationMs)}`;
+  const query =
+    `kind=${input.kind}` +
+    (input.durationMs === undefined ? '' : `&durationMs=${Math.round(input.durationMs)}`);
   const response = await fetch(`/zhiban/h5/records/${input.recordId}/media?${query}`, {
     method: 'POST',
     body: form,

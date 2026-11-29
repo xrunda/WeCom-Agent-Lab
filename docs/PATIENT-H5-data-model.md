@@ -433,7 +433,7 @@ H5 端记录的统一实体。
 | `kind` | enum | 否 | `image` / `audio` / `video`（MM-01 #282 新增） |
 | `mimeType` | string | 否 | 按文件头嗅探：图片 `image/jpeg/png/webp`；音频 `audio/webm/ogg/mp4/wav/mpeg/amr`；视频 `video/mp4/quicktime/webm` |
 | `bytes` | number | 否 | 图片 ≤ 10MB；音频 / 视频 ≤ 50MB |
-| `durationMs` | number | 是 | 音视频时长，≤ 30 秒；图片无该字段 |
+| `durationMs` | number | 是 | 音视频时长（≤ 30 秒）；浏览器读不到时为空，由转写 worker 从音轨补齐并在超过 30 秒时判 `MEDIA_TOO_LONG` |
 | `source` | enum | 否 | `h5`（患者上传）/ `wecom`（企微归档） |
 | `status` | enum | 否 | 识别状态机 `pending` / `processing` / `done` / `failed` / `skipped`；音频 / 视频先落 `pending`，由识别 worker 推进 |
 | `uploadedAt` | number | 是 | 媒体真正落到存储的时刻；直传预留后为空，`POST /media/{id}/uploaded` 确认后回填 |
