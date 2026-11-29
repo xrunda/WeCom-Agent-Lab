@@ -100,6 +100,11 @@ export function RecordSheet({
   /** 保存完成后的可见反馈（避免「点了没反应」） */
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  /** 默认只给拍摄/录音，文字是次要入口 */
+  const [textMode, setTextMode] = useState(false);
+  /** 录完语音选择「转成文字」：保存后把转写当正文 */
+  const [preferTranscript, setPreferTranscript] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const idKey = useRef(newIdempotencyKey());
@@ -127,6 +132,17 @@ export function RecordSheet({
     return () => clearInterval(timer);
   }, [recording]);
 
+  // 录好的语音要能回听
+  useEffect(() => {
+    if (!stagedAudio) {
+      setAudioUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(stagedAudio.blob);
+    setAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [stagedAudio]);
+
   useEffect(() => {
     if (!pendingMedia) {
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -149,6 +165,8 @@ export function RecordSheet({
     if (clean === '') return;
     setTranscript(clean);
     setFoodText((current) => (current.trim() === '' ? clean : current));
+    // 转写出来了就把文字区展开，患者能直接改
+    setTextMode(true);
   };
 
   const save = async (): Promise<void> => {
@@ -156,6 +174,10 @@ export function RecordSheet({
     setBusy(true);
     try {
       if (mode === 'meal') {
+        if (!recordId && !textMode && !pendingMedia && !stagedAudio) {
+          setError('先拍一张、说一句，或者写几个字');
+          return;
+        }
         const foods = foodText
           .split(/[、,，\s]+/)
           .filter(Boolean)
@@ -370,33 +392,6 @@ export function RecordSheet({
               </button>
             ))}
           </div>
-          <div className="field">
-            <label htmlFor="foods">吃了什么（用顿号分隔）</label>
-            <input
-              id="foods"
-              value={foodText}
-              onChange={(event) => setFoodText(event.target.value)}
-              placeholder="例如：米饭、清蒸鱼、西兰花"
-            />
-          </div>
-          {transcript && transcript !== foodText && (
-            <div className="sheet__transcript">
-              <p className="muted">你说的：{transcript}</p>
-              <button type="button" className="btn btn-secondary btn-inline" onClick={() => setFoodText(transcript)}>
-                用这段文字
-              </button>
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="meal-notes">感受（可选）</label>
-            <input
-              id="meal-notes"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              placeholder="吃得怎么样"
-            />
-          </div>
-          {/* 保存前后共用的拍摄入口：入口没带媒体时，面板里也能直接拍/录 */}
           <input
             ref={photoInputRef}
             type="file"
@@ -421,26 +416,61 @@ export function RecordSheet({
               if (file) void pickMedia(file, 'video');
             }}
           />
-          {!recordId && (
-            <div className="capture-card">
-              <p className="capture-card__hint">想说得清楚一点：拍一张、录一段，或者直接说一句（都可以跳过）</p>
-              <div className="capture-card__actions">
-                <button type="button" className="capture-action" onClick={() => photoInputRef.current?.click()}>
-                  <span className="capture-action__emoji" aria-hidden="true">📷</span>
-                  拍照
+
+          {textMode ? (
+            <>
+              <div className="field">
+                <label htmlFor="foods">今天吃了什么</label>
+                <input
+                  id="foods"
+                  value={foodText}
+                  onChange={(event) => setFoodText(event.target.value)}
+                  placeholder="例如：米饭、清蒸鱼、西兰花"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="meal-notes">感受（可选）</label>
+                <input
+                  id="meal-notes"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  placeholder="吃得怎么样"
+                />
+              </div>
+              {transcript && transcript !== foodText && (
+                <div className="sheet__transcript">
+                  <p className="muted">你说的：{transcript}</p>
+                  <button type="button" className="btn btn-secondary btn-inline" onClick={() => setFoodText(transcript)}>
+                    用这段文字
+                  </button>
+                </div>
+              )}
+              {!recordId && (
+                <button type="button" className="link-toggle" onClick={() => setTextMode(false)}>
+                  改回拍照 / 录音
                 </button>
-                <button type="button" className="capture-action" onClick={() => videoInputRef.current?.click()}>
-                  <span className="capture-action__emoji" aria-hidden="true">🎬</span>
-                  录像
+              )}
+            </>
+          ) : (
+            <div className="capture-card">
+              <p className="capture-card__hint">选一个就行：拍张照片、录段视频，或者直接说一句。</p>
+              <div className="capture-grid">
+                <button type="button" className="capture-tile" onClick={() => photoInputRef.current?.click()}>
+                  <span className="capture-tile__emoji" aria-hidden="true">📷</span>
+                  <span>拍照</span>
+                </button>
+                <button type="button" className="capture-tile" onClick={() => videoInputRef.current?.click()}>
+                  <span className="capture-tile__emoji" aria-hidden="true">🎬</span>
+                  <span>录像</span>
                 </button>
                 {canRecord && (
                   <button
                     type="button"
-                    className={`capture-action capture-action--mic${recording ? ' is-recording' : ''}`}
+                    className={`capture-tile${recording ? ' is-recording' : ''}`}
                     onClick={() => void toggleRecording()}
                   >
-                    <span className="capture-action__emoji" aria-hidden="true">{recording ? '⏹' : '🎙'}</span>
-                    {recording ? `录音中 ${recordingSeconds}s · 点我结束` : '说一句'}
+                    <span className="capture-tile__emoji" aria-hidden="true">{recording ? '⏹' : '🎙'}</span>
+                    <span>{recording ? `${recordingSeconds}s 结束` : '说一句'}</span>
                   </button>
                 )}
               </div>
@@ -467,9 +497,38 @@ export function RecordSheet({
                 </div>
               )}
               {stagedAudio && (
-                <p className="capture-card__audio">
-                  已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒语音，保存后一起上传
-                </p>
+                <div className="audio-card">
+                  <audio controls src={audioUrl ?? undefined} />
+                  <div className="audio-card__meta">
+                    <span>已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-inline"
+                      onClick={() => {
+                        setStagedAudio(null);
+                        setPreferTranscript(false);
+                        setMediaState(null);
+                      }}
+                    >
+                      删除重录
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-inline ${preferTranscript ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => setPreferTranscript((value) => !value)}
+                  >
+                    {preferTranscript ? '保存后转成文字 ✓' : '转成文字'}
+                  </button>
+                  {preferTranscript && (
+                    <p className="audio-card__note">保存后会显示成文字，语音也会作为记录留存。</p>
+                  )}
+                </div>
+              )}
+              {!recordId && (
+                <button type="button" className="link-toggle" onClick={() => setTextMode(true)}>
+                  改用文字记录
+                </button>
               )}
             </div>
           )}
