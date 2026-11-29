@@ -70,13 +70,24 @@ export function ConsoleLayout() {
         setIndicator(null);
         return;
       }
-      setIndicator({ top: active.offsetTop, height: active.offsetHeight });
+      // 不能用 offsetTop：选中项在展开的分组里时，offsetParent 会变成分组的动画容器，
+      // 量出来永远接近 0（真实踩过）。按视口坐标换算，再加上导航自身滚动量。
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      setIndicator({
+        top: activeRect.top - navRect.top + nav.scrollTop,
+        height: activeRect.height,
+      });
     };
     measure();
-    const timer = window.setTimeout(measure, 60);
+    // 分组展开有 180ms 的位移动画，动画结束后再量一次，避免指示器停在高 3px 的位置。
+    const timers = [60, 220].map((ms) => window.setTimeout(measure, ms));
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
     window.addEventListener('resize', measure);
     return () => {
-      window.clearTimeout(timer);
+      timers.forEach((timer) => window.clearTimeout(timer));
+      observer.disconnect();
       window.removeEventListener('resize', measure);
     };
   }, [location.pathname, openGroup, collapsed, isDesktop]);
