@@ -36,11 +36,13 @@ function item(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function calendarBody(items: unknown[]) {
-  return { days: [{ date: todayStr, items }], from: todayStr, to: todayStr, dailyTip: null };
+function calendarBody(items: unknown[], dailyTip: { title: string; text: string } | null = null) {
+  return { days: [{ date: todayStr, items }], from: todayStr, to: todayStr, dailyTip };
 }
 
-function mockApi(options: { items?: unknown[]; records?: unknown[] } = {}): void {
+function mockApi(
+  options: { items?: unknown[]; records?: unknown[]; dailyTip?: { title: string; text: string } | null } = {},
+): void {
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith('/me')) {
@@ -49,7 +51,7 @@ function mockApi(options: { items?: unknown[]; records?: unknown[] } = {}): void
       );
     }
     if (url.endsWith('/calendar')) {
-      return Promise.resolve(jsonResponse(200, calendarBody(options.items ?? [])));
+      return Promise.resolve(jsonResponse(200, calendarBody(options.items ?? [], options.dailyTip ?? null)));
     }
     if (url.includes('/records?date=')) {
       return Promise.resolve(jsonResponse(200, { items: options.records ?? [] }));
@@ -90,6 +92,17 @@ describe('CalendarPage（一天三餐）', () => {
     expect(screen.getByRole('grid', { name: '本月日历' })).toBeInTheDocument();
     // 下半部分的三餐入口仍然保留
     expect(screen.getByText('今天吃什么')).toBeInTheDocument();
+  });
+
+  it('恢复「今日食养提示」卡片', async () => {
+    mockApi({
+      items: [item()],
+      dailyTip: { title: '饮食有节，贵在日常', text: '三餐按点吃，比偶尔大补更重要。' },
+    });
+    render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
+    expect(await screen.findByText('今日食养提示')).toBeInTheDocument();
+    expect(screen.getByText('饮食有节，贵在日常')).toBeInTheDocument();
+    expect(screen.getByText(/了解这条安排的食养思路/)).toBeInTheDocument();
   });
 
   it('点「记录这一餐」直接打开对应餐次的面板，并显示建议事项', async () => {
