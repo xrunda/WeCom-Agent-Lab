@@ -11,6 +11,7 @@ import {
   ApiError,
   fetchCalendar,
   fetchMe,
+  fetchRecordedDates,
   fetchRecordsForDate,
   type CalendarItemView,
   type CalendarView,
@@ -80,6 +81,8 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
   const [expanded, setExpanded] = useState(false);
   const [previewMedia, setPreviewMedia] = useState<RecordMediaView | null>(null);
   const [previewBroken, setPreviewBroken] = useState(false);
+  /** 哪天记过几餐：日历格子与周条据此标记 */
+  const [recordedDates, setRecordedDates] = useState<Record<string, number>>({});
 
   useEffect(() => {
     fetchMe()
@@ -132,6 +135,19 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
       return { date: key, inMonth: date.getMonth() === month, day: date.getDate() };
     });
   }, [selected]);
+  const loadRecordedDates = (): void => {
+    const from = monthCells[0]?.date;
+    const to = monthCells[monthCells.length - 1]?.date;
+    if (!from || !to) return;
+    fetchRecordedDates(from, to)
+      .then(setRecordedDates)
+      .catch(() => undefined);
+  };
+  useEffect(() => {
+    loadRecordedDates();
+    // monthCells 只随选中月份变化
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const shiftMonth = (delta: number): void => {
     const [yearText, monthText, dayText] = selected.split('-');
     const year = Number(yearText);
@@ -263,6 +279,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
               today={today}
               selected={selected}
               memos={memos}
+              recorded={recordedDates[cell.date] ?? 0}
               onSelect={() => setSelected(cell.date)}
               onLongPress={() => setSelected(cell.date)}
             />
@@ -284,6 +301,9 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
                 <span className="wd-label">{WEEK_LABEL[(date.getDay() + 6) % 7]}</span>
                 <span className="wd-date">{date.getDate()}</span>
                 <span className="wd-lunar">{cellLabel(day.date)}</span>
+                {(recordedDates[day.date] ?? 0) > 0 && (
+                  <span className="wd-meal" aria-label={`已记 ${recordedDates[day.date]} 餐`} />
+                )}
               </button>
             );
           })}
@@ -461,6 +481,7 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
             setNotice(`${MEAL_LABELS[mealDraft.mealType]}已保存`);
             setMealDraft(null);
             void fetchRecordsForDate(selected).then(setRecords).catch(() => undefined);
+            loadRecordedDates();
           }}
         />
       )}
@@ -561,6 +582,7 @@ function DayCell({
   today,
   selected,
   memos,
+  recorded,
   onSelect,
   onLongPress,
 }: {
@@ -568,6 +590,8 @@ function DayCell({
   today: string;
   selected: string;
   memos: Memo[];
+  /** 这天记了几餐；0 表示没记 */
+  recorded: number;
   onSelect: () => void;
   onLongPress: () => void;
 }) {
@@ -604,7 +628,7 @@ function DayCell({
         .filter(Boolean)
         .join(' ')}
       aria-current={cell.date === today ? 'date' : undefined}
-      aria-label={`${cell.date}${label ? ` ${label}` : ''}${hasMemo ? ' 有备忘' : ''}`}
+      aria-label={`${cell.date}${label ? ` ${label}` : ''}${hasMemo ? ' 有备忘' : ''}${recorded > 0 ? ` 已记 ${recorded} 餐` : ''}`}
       onPointerDown={start}
       onPointerUp={clear}
       onPointerLeave={clear}
@@ -623,6 +647,7 @@ function DayCell({
       <span className="day-cell__solar">{cell.day}</span>
       <span className="day-cell__lunar">{label}</span>
       {hasMemo && <span className="day-cell__memo" aria-hidden="true" />}
+      {recorded > 0 && <span className="day-cell__meal" aria-hidden="true" />}
     </button>
   );
 }

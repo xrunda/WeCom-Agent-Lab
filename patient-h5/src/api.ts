@@ -517,6 +517,18 @@ export async function createMealRecord(input: {
   });
 }
 
+/** 日期区间内每天记了几餐；日历格子用它区分「记过 / 没记」 */
+export async function fetchRecordedDates(
+  from: string,
+  to: string,
+): Promise<Record<string, number>> {
+  if (isDemoMode()) return {};
+  const body = await apiRequest<{ dates: Array<{ date: string; meals: number }> }>(
+    `/records/recorded-dates?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  return Object.fromEntries(body.dates.map((item) => [item.date, item.meals]));
+}
+
 /** 某一天的记录（餐食卡片据此显示「已记录」与缩略图） */
 export async function fetchRecordsForDate(date: string): Promise<RecordView[]> {
   if (isDemoMode()) return [];

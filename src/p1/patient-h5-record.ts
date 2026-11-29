@@ -673,6 +673,23 @@ export class RecordService {
     return media;
   }
 
+  /** 指定日期区间内每天记了几餐；日历格子用它区分「记过 / 没记」 */
+  mealCounts(patientId: string, from: string, to: string): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const record of this.backend.load().records) {
+      if (
+        record.tenantId !== this.tenantId ||
+        record.patientId !== patientId ||
+        record.kind !== 'meal'
+      ) {
+        continue;
+      }
+      if (record.occurredDate < from || record.occurredDate > to) continue;
+      counts[record.occurredDate] = (counts[record.occurredDate] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   /** 某条记录挂的全部媒体（含识别状态），给详情页与重试队列用 */
   mediaFor(patientId: string, recordId: string): MediaRecord[] {
     const isMine = (item: MediaRecord): boolean =>

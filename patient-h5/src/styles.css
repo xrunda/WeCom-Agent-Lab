@@ -3283,3 +3283,27 @@ dialog:modal {
 .capture-card__video-emoji {
   font-size: 28px;
 }
+
+/* 日历格子：有饮食记录的日期加一个小圆点 */
+.day-cell__meal {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.day-cell {
+  position: relative;
+}
+
+.wd-meal {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-block;
+  margin-top: 2px;
+}

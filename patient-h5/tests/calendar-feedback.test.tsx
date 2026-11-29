@@ -41,7 +41,12 @@ function calendarBody(items: unknown[], dailyTip: { title: string; text: string 
 }
 
 function mockApi(
-  options: { items?: unknown[]; records?: unknown[]; dailyTip?: { title: string; text: string } | null } = {},
+  options: {
+    items?: unknown[];
+    records?: unknown[];
+    dailyTip?: { title: string; text: string } | null;
+    recorded?: Array<{ date: string; meals: number }>;
+  } = {},
 ): void {
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
@@ -52,6 +57,9 @@ function mockApi(
     }
     if (url.endsWith('/calendar')) {
       return Promise.resolve(jsonResponse(200, calendarBody(options.items ?? [], options.dailyTip ?? null)));
+    }
+    if (url.includes('/records/recorded-dates')) {
+      return Promise.resolve(jsonResponse(200, { dates: options.recorded ?? [] }));
     }
     if (url.includes('/records?date=')) {
       return Promise.resolve(jsonResponse(200, { items: options.records ?? [] }));
@@ -92,6 +100,22 @@ describe('CalendarPage（一天三餐）', () => {
     expect(screen.getByRole('grid', { name: '本月日历' })).toBeInTheDocument();
     // 下半部分的三餐入口仍然保留
     expect(screen.getByText('今天吃什么')).toBeInTheDocument();
+  });
+
+  it('记过餐的日期在日历上有标记，没记的不标', async () => {
+    mockApi({
+      items: [item()],
+      recorded: [{ date: todayStr, meals: 2 }],
+    });
+    const { container } = render(
+      <CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />,
+    );
+    await waitFor(() => expect(container.querySelector('.wd-meal')).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: '展开月历' }));
+    const marked = container.querySelector('.day-cell__meal');
+    expect(marked).toBeTruthy();
+    const selectedCell = container.querySelector('.day-cell--selected');
+    expect(selectedCell?.getAttribute('aria-label')).toContain('已记 2 餐');
   });
 
   it('恢复「今日食养提示」卡片', async () => {

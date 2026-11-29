@@ -166,6 +166,18 @@ test('关联日历事项时回填完成并记录 recordId', async () => {
   assert.equal(matched[0]!.recordId, record.id);
 });
 
+test('mealCounts：按天统计餐食记录，日历标记用', async () => {
+  const { service } = setup();
+  await service.create({ patientId: 'pat_a', kind: 'meal', occurredAt: NOW, meal: { mealType: 'breakfast' } });
+  await service.create({ patientId: 'pat_a', kind: 'meal', occurredAt: NOW, meal: { mealType: 'lunch' } });
+  await service.create({ patientId: 'pat_b', kind: 'meal', occurredAt: NOW, meal: { mealType: 'lunch' } });
+  const counts = service.mealCounts('pat_a', '2026-11-01', '2026-11-30');
+  assert.deepEqual(Object.values(counts).sort(), [2]);
+  const day = new Date(NOW).toISOString().slice(0, 10);
+  assert.equal(Object.values(counts).reduce((sum, value) => sum + value, 0), 2);
+  assert.equal(counts[day], 2);
+});
+
 test('发生时间晚于现在不拦截：收敛到当前时刻（手机时钟偏差/先拍后记）', async () => {
   const { service } = setup();
   const record = await service.create({

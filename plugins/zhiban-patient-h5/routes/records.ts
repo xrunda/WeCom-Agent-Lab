@@ -440,6 +440,24 @@ export function createRecordRoutes(options: {
     return true;
   };
 
+  /** GET /records/recorded-dates?from=&to= —— 日历格子标记哪天记过餐 */
+  const recordedDates: H5RouteExtension = async (_req, _res, ctx) => {
+    if (ctx.path !== '/records/recorded-dates' || ctx.method !== 'GET') return false;
+    const view = await ctx.requireSession();
+    const from = ctx.query.get('from') ?? '';
+    const to = ctx.query.get('to') ?? '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new H5Error('VALIDATION_FAILED', 'from / to 需要 YYYY-MM-DD', [
+        { field: 'from', issue: 'invalid' },
+      ]);
+    }
+    const counts = options.records.mealCounts(view.session.patientId, from, to);
+    ctx.ok(200, {
+      dates: Object.entries(counts).map(([date, meals]) => ({ date, meals })),
+    });
+    return true;
+  };
+
   /** GET /records/:id —— 附带全部媒体元数据（种类、时长、识别状态） */
   const detail: H5RouteExtension = async (_req, _res, ctx) => {
     const match = /^\/records\/([^/]+)$/.exec(ctx.path);
@@ -582,6 +600,7 @@ export function createRecordRoutes(options: {
     presignMedia,
     mediaUploaded,
     confirm,
+    recordedDates,
     detail,
     correct,
     list,
