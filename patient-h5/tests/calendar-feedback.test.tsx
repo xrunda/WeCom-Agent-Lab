@@ -105,6 +105,40 @@ describe('CalendarPage（一天三餐）', () => {
     expect(screen.getByText(/了解这条安排的食养思路/)).toBeInTheDocument();
   });
 
+  it('只录了视频、没填文字时，餐卡展示口述转写，不再显示「未填食物」', async () => {
+    mockApi({
+      items: [item()],
+      records: [
+        {
+          id: 'rec_voice',
+          kind: 'meal',
+          occurredAt: Date.now(),
+          occurredDate: todayStr,
+          submittedAt: Date.now(),
+          content: { mealType: 'lunch', confirmedFoods: [] },
+          mediaIds: ['med_v'],
+          media: [
+            {
+              id: 'med_v',
+              kind: 'video',
+              mimeType: 'video/mp4',
+              bytes: 1024,
+              status: 'done',
+              transcript: '这是我中午的牛肉面，然后餐后血糖8.8。',
+            },
+          ],
+        },
+      ],
+    });
+    render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByText(/你说的：这是我中午的牛肉面/)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText('已记录（没有文字内容）')).not.toBeInTheDocument();
+    // 视频用可点击的播放入口，不再是黑框
+    expect(screen.getByRole('button', { name: '播放这餐的视频或语音' })).toBeInTheDocument();
+  });
+
   it('点「记录这一餐」直接打开对应餐次的面板，并显示建议事项', async () => {
     mockApi({ items: [item()] });
     render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);

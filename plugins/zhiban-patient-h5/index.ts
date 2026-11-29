@@ -744,6 +744,32 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
       extractor: mediaExtractor,
       recognizer: { transcribe: (audio, format) => asrClient.transcribe(audio, format) },
       save: (media) => recordService.saveMedia(media),
+      // 口述里提到的血糖/血压写进慢病档案，来源标「患者自填」；
+      // 只写数值与情境，不写转写正文
+      saveFacts: ({ patientId, measuredAt, facts }) => {
+        const patientApi = ctx.get<{
+          updateChronicProfile?: (
+            id: string,
+            patch: { measurements: Array<Record<string, unknown>> },
+            actor: { source: 'h5'; name?: string },
+          ) => unknown;
+        }>('zhibanPatient');
+        patientApi?.updateChronicProfile?.(
+          patientId,
+          {
+            measurements: facts.map((fact) => ({
+              metric: fact.metric,
+              value: fact.value,
+              ...(fact.secondaryValue === undefined
+                ? {}
+                : { secondaryValue: fact.secondaryValue }),
+              ...(fact.context ? { context: fact.context } : {}),
+              measuredAt,
+            })),
+          },
+          { source: 'h5', name: 'H5 记录' },
+        );
+      },
       log: (line) => log(`[语音转写] ${line}`),
     });
     void (async () => {

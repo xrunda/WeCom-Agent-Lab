@@ -699,7 +699,7 @@ Agent 的「办事记录」（患者主页 Tab）。每次工具调用一条。
 | `updatedBy` | string? | |
 
 `metric`：`bp`（血压，`secondaryValue` 为舒张压）、`glucose`（血糖，`context` 可记空腹 / 餐后 2 小时 / 随机 / 睡前）、`hba1c`、`weight`、`heart_rate`、`uric_acid`、`ldl`。
-`source`：`advisor` / `agent`。
+`source`：`advisor` / `agent` / `h5`（患者在 H5 口述转写里提到的血糖/血压，由转写 worker 写入）。
 
 ### 3.23 B 档示例实体（只在前端 sample 层，不落后端库）
 

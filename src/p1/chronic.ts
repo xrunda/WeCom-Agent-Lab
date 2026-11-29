@@ -70,11 +70,12 @@ export type ChronicMetric = keyof typeof CHRONIC_METRICS;
 
 export const CHRONIC_METRIC_KEYS = Object.keys(CHRONIC_METRICS) as ChronicMetric[];
 
-export type ChronicSource = 'advisor' | 'agent';
+export type ChronicSource = 'advisor' | 'agent' | 'h5';
 
 export const CHRONIC_SOURCE_LABELS: Record<ChronicSource, string> = {
   advisor: '顾问录入',
   agent: '对话提取',
+  h5: '患者自填',
 };
 
 export interface ChronicMeasurement {
