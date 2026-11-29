@@ -135,13 +135,14 @@ export function ConsoleLayout() {
     </Dropdown>
   );
 
-  const renderLeaf = (item: MenuDataItem, nested = false): ReactNode => {
+  const renderLeaf = (item: MenuDataItem, depth: 0 | 1 | 2 = 0): ReactNode => {
     const active = isActive(location.pathname, item.path);
     const showAlertBadge = item.path === '/alerts' && alertCount > 0;
+    const depthClass = depth === 1 ? ' nav-item--sub' : depth === 2 ? ' nav-item--nested' : '';
     const body = (
       <Link
         to={item.path ?? '/dashboard'}
-        className={`nav-item${nested ? ' nav-item--nested' : ''}${active ? ' is-active' : ''}`}
+        className={`nav-item${depthClass}${active ? ' is-active' : ''}`}
         data-active={active ? 'true' : 'false'}
         aria-current={active ? 'page' : undefined}
         onClick={() => setMobileOpen(false)}
@@ -232,11 +233,11 @@ export function ConsoleLayout() {
                             <div key={child.key ?? child.name} className="nav-subgroup">
                               <span className="nav-subgroup__title">{child.name}</span>
                               {child.children.map((grand) => (
-                                <Fragment key={grand.path}>{renderLeaf(grand, true)}</Fragment>
+                                <Fragment key={grand.path}>{renderLeaf(grand, 2)}</Fragment>
                               ))}
                             </div>
                           ) : (
-                            <Fragment key={child.path}>{renderLeaf(child)}</Fragment>
+                            <Fragment key={child.path}>{renderLeaf(child, 1)}</Fragment>
                           ),
                         )}
                       </div>

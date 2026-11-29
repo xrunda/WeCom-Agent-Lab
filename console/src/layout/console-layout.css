@@ -91,7 +91,7 @@
   margin: 0 0 6px;
   padding: 0 22px;
   color: var(--sider-muted);
-  font-size: 16px;
+  font-size: 15px;
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -146,14 +146,14 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 48px;
+  gap: 10px;
+  height: 44px;
   margin: 1px 0;
   padding: 0 14px;
   overflow: hidden;
   color: var(--sider-ink);
-  font-size: 16.5px;
-  line-height: 48px;
+  font-size: 14px;
+  line-height: 44px;
   white-space: nowrap;
   border-radius: 8px;
   transition:
@@ -189,9 +189,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 19px;
+  width: 18px;
   color: var(--sider-muted);
-  font-size: 19px;
+  font-size: 18px;
   transition: color 0.16s ease;
 }
 
@@ -216,15 +216,28 @@
   box-shadow: 0 0 0 1px rgba(11, 37, 41, 0.9);
 }
 
+/* 分组内菜单：一级 14px、二级 12px，父子层级不再倒挂 */
+.nav-item--sub {
+  height: 38px;
+  font-size: 12px;
+  line-height: 38px;
+}
+
+.nav-item--sub .nav-item__icon {
+  width: 16px;
+  font-size: 16px;
+}
+
 .nav-item--nested {
-  height: 42px;
-  padding-left: 32px;
-  font-size: 15.5px;
-  line-height: 42px;
+  height: 36px;
+  padding-left: 30px;
+  font-size: 12px;
+  line-height: 36px;
 }
 
 .nav-item--nested .nav-item__icon {
-  font-size: 16px;
+  width: 15px;
+  font-size: 15px;
 }
 
 .console-shell.is-collapsed .nav-item {
@@ -307,7 +320,7 @@
   display: block;
   padding: 12px 14px 5px 32px;
   color: var(--sider-muted);
-  font-size: 13.5px;
+  font-size: 12px;
   letter-spacing: 0.04em;
 }
 
@@ -315,9 +328,9 @@
   flex: none;
   padding: 0 7px;
   color: var(--sider-muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 18px;
   letter-spacing: 0.02em;
   border: 1px solid var(--sider-line);
   border-radius: 999px;
@@ -337,7 +350,7 @@
   padding: 14px 22px 18px;
   overflow: hidden;
   color: var(--sider-muted);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: nowrap;
   border-top: 1px solid var(--sider-line);
