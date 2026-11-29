@@ -12,6 +12,9 @@
  *   由 listSentMessages 从持久化 seq 回退有界窗口补拉一次（不推进主游标）。
  */
 import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { ArchiveHistoryRecord, ArchivePort } from '../ports.ts';
 import { describeMessageMeta, tailId } from '../redact.ts';
@@ -39,6 +42,8 @@ export interface ArchiveRecord {
   image?: { sdkfileid?: string; md5?: string; filesize?: number; [key: string]: unknown };
   /** 语音消息的媒体元数据；转写后 text 会被填入识别结果 */
   voice?: { sdkfileid?: string; md5sum?: string; voice_size?: number; play_length?: number; [key: string]: unknown };
+  /** 视频消息的媒体元数据（MM-03） */
+  video?: { sdkfileid?: string; md5?: string; filesize?: number; play_length?: number; [key: string]: unknown };
   [key: string]: unknown;
 }
 
@@ -48,6 +53,12 @@ export interface ArchiveMediaFields {
   mediaMd5?: string;
   mediaSize?: number;
   mediaFailed?: boolean;
+  /** 视频文件落盘路径（证据留存） */
+  videoPath?: string;
+  /** 视频关键帧（JPEG）落盘路径，供 Agent 图像识别 */
+  framePaths?: string[];
+  /** 视频理解失败：仍保留消息，用兜底文案让 Agent 请客户补充 */
+  videoFailed?: boolean;
   /** 语音转写失败：消息不进入服务流，避免空上下文起回合 */
   voiceFailed?: boolean;
   /** 语音正文来自 ASR 转写 */
@@ -122,6 +133,17 @@ export interface WeComArchiveConfig {
    * 只有服务群的语音才会调用；音频字节只在内存里流转，不落盘。
    */
   transcribeVoice?: (audio: Buffer) => Promise<string>;
+  /**
+   * 视频理解（MM-03）：下载视频后抽音轨转写、抽关键帧。
+   * 配置了 transcribeVoice 即启用；这里只留 ffmpeg 路径与帧数覆盖。
+   */
+  video?: {
+    ffmpegPath?: string;
+    /** 关键帧数量，默认 2 */
+    frames?: number;
+    /** 测试注入：args + stdin → stdout */
+    run?: (args: string[], input: Buffer) => Promise<Buffer>;
+  };
   logger?: (message: string) => void;
   /** 测试注入：返回 archive_dump 的 stdout */
   run?: (args: string[]) => Promise<string>;
@@ -380,7 +402,8 @@ export class WeComArchiveAdapter implements ArchivePort {
       const mediaAllowed =
         params.includeMedia === true &&
         (record.msgtype === 'image' ||
-          (record.msgtype === 'voice' && this.config.transcribeVoice !== undefined));
+          (record.msgtype === 'voice' && this.config.transcribeVoice !== undefined) ||
+          (record.msgtype === 'video' && this.config.transcribeVoice !== undefined));
       if (record.msgtype !== 'text' && !mediaAllowed) {
         reject(record, `msgtype=${record.msgtype}`);
         continue;
@@ -423,6 +446,10 @@ export class WeComArchiveAdapter implements ArchivePort {
         mediaMd5: media.mediaMd5,
         mediaSize: media.mediaSize,
         mediaFailed: media.mediaFailed,
+        ...(media.videoPath ? { videoPath: media.videoPath } : {}),
+        ...(media.framePaths && media.framePaths.length > 0
+          ? { framePaths: media.framePaths }
+          : {}),
       });
     }
     return result;
@@ -448,7 +475,8 @@ export class WeComArchiveAdapter implements ArchivePort {
       const mediaAllowed =
         params.includeMedia === true &&
         (record.msgtype === 'image' ||
-          (record.msgtype === 'voice' && this.config.transcribeVoice !== undefined));
+          (record.msgtype === 'voice' && this.config.transcribeVoice !== undefined) ||
+          (record.msgtype === 'video' && this.config.transcribeVoice !== undefined));
       if (record.msgtype !== 'text' && !mediaAllowed) continue;
       if (record.msgtype === 'voice' && (record.voiceFailed === true || !record.text?.content)) continue;
       if (record.msgtime < params.since || record.msgtime > params.until) continue;
@@ -465,6 +493,10 @@ export class WeComArchiveAdapter implements ArchivePort {
         mediaMd5: media.mediaMd5,
         mediaSize: media.mediaSize,
         mediaFailed: media.mediaFailed,
+        ...(media.videoPath ? { videoPath: media.videoPath } : {}),
+        ...(media.framePaths && media.framePaths.length > 0
+          ? { framePaths: media.framePaths }
+          : {}),
       });
     }
     return result;
@@ -665,6 +697,7 @@ export class WeComArchiveAdapter implements ArchivePort {
         if (!quiet) this.log(`  记录 ${describeRecord(message)}`);
         if (withMedia && message.msgtype === 'image') await this.fetchMedia(record);
         if (withMedia && message.msgtype === 'voice') await this.transcribeVoiceMessage(record);
+        if (withMedia && message.msgtype === 'video') await this.processVideoMessage(record);
       } else if (!served && !quiet) {
         this.nonServiceCount += 1;
       }
@@ -758,6 +791,146 @@ export class WeComArchiveAdapter implements ArchivePort {
     record.voiceTranscript = true;
     // 转写正文不落日志，只记长度
     this.log(`  语音转写完成 msgid=${tailId(record.msgid)} chars=${text.length}`);
+  }
+
+  /**
+   * 视频消息（MM-03）：下载 → 存证 → 抽音轨转写 → 抽关键帧供 Agent 看图。
+   *
+   * 任何一步失败都不丢消息：写兜底文案，让 Agent 生成「请客户用文字或语音补充」
+   * 的草稿，而不是静默丢弃。日志只记大小与错误码，不含正文。
+   */
+  private async processVideoMessage(record: ArchiveRecord & ArchiveMediaFields): Promise<void> {
+    const transcribe = this.config.transcribeVoice;
+    const mediaConfig = this.config.media;
+    if (!transcribe || !this.media || !mediaConfig) return;
+    const video = record.video;
+    const sdkfileid = typeof video?.sdkfileid === 'string' ? video.sdkfileid : '';
+    const fallback = '[视频]（系统未能识别视频内容，请让客户用文字或语音补充）';
+    if (sdkfileid === '') {
+      record.videoFailed = true;
+      record.text = { content: fallback };
+      this.log(`  视频缺少 sdkfileid msgid=${tailId(record.msgid)}`);
+      return;
+    }
+
+    try {
+      const bytes = await this.media.download({
+        sdkfileid,
+        ...(typeof video?.md5 === 'string' ? { expectedMd5: video.md5 } : {}),
+      });
+      this.log(`  视频拉取 msgid=${tailId(record.msgid)} size=${bytes.buffer.length}`);
+
+      const dir = join(mediaConfig.rootDir, record.roomid ?? '');
+      await mkdir(dir, { recursive: true });
+      const videoPath = join(dir, `${record.msgid}.mp4`);
+      await writeFile(videoPath, bytes.buffer);
+      record.videoPath = videoPath;
+      record.mediaSize = bytes.buffer.length;
+
+      let transcript = '';
+      try {
+        // 30 秒上限：更长的视频只识别前 30 秒，正文注明，避免 ASR 超限
+        const wav = await this.runFfmpeg(
+          ['-t', '30', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'],
+          bytes.buffer,
+        );
+        if (wav.length > 1_024) transcript = (await transcribe(wav)).trim();
+      } catch {
+        this.log(`  视频音轨抽取失败 msgid=${tailId(record.msgid)}`);
+      }
+
+      const framePaths = await this.extractVideoFrames(record.msgid, record.roomid ?? '', dir, bytes.buffer);
+      if (framePaths.length > 0) record.framePaths = framePaths;
+
+      const playLength = typeof video?.play_length === 'number' ? video.play_length : 0;
+      const tail = playLength > 30 ? '（视频较长，仅识别了前 30 秒）' : '';
+      record.text = {
+        content: transcript ? `[视频] ${transcript}${tail}` : `[视频]${tail}`,
+      };
+      this.log(
+        `  视频理解完成 msgid=${tailId(record.msgid)} frames=${framePaths.length} chars=${transcript.length}`,
+      );
+    } catch (error) {
+      record.videoFailed = true;
+      record.text = { content: fallback };
+      const code =
+        error instanceof Error && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : 'VIDEO_FAILED';
+      this.log(`  视频处理失败 msgid=${tailId(record.msgid)}：${code}`);
+    }
+  }
+
+  /** 抽 1–3 张关键帧并落盘；单帧失败不影响其它帧 */
+  private async extractVideoFrames(
+    msgId: string,
+    roomId: string,
+    dir: string,
+    input: Buffer,
+  ): Promise<string[]> {
+    const count = Math.min(Math.max(this.config.video?.frames ?? 2, 1), 3);
+    const paths: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      try {
+        const jpeg = await this.runFfmpeg(
+          [
+            '-ss',
+            String(index),
+            '-i',
+            'pipe:0',
+            '-frames:v',
+            '1',
+            '-vf',
+            'scale=480:-2',
+            '-q:v',
+            '4',
+            '-f',
+            'mjpeg',
+            'pipe:1',
+          ],
+          input,
+        );
+        if (jpeg.length < 512) continue;
+        const framePath = join(dir, `${msgId}-f${index + 1}.jpg`);
+        await writeFile(framePath, jpeg);
+        paths.push(framePath);
+      } catch {
+        // 视频太短或该时间点无画面：跳过这一帧
+      }
+    }
+    void roomId;
+    return paths;
+  }
+
+  /** ffmpeg：输入先落临时文件（iOS/安卓 MP4 的 moov 常在末尾，管道不可回跳） */
+  private async runFfmpeg(args: string[], input: Buffer): Promise<Buffer> {
+    const injected = this.config.video?.run;
+    if (injected) return await injected(args, input);
+    const bin = this.config.video?.ffmpegPath ?? 'ffmpeg';
+    const dir = await mkdtemp(join(tmpdir(), 'zhiban-video-'));
+    try {
+      const inputPath = join(dir, 'input');
+      const outputPath = join(dir, 'output');
+      await writeFile(inputPath, input);
+      const replaced = args.map((arg) => {
+        if (arg === 'pipe:0') return inputPath;
+        if (arg === 'pipe:1') return outputPath;
+        return arg;
+      });
+      await new Promise<void>((resolve, reject) => {
+        execFile(bin, replaced, { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+          if (error) {
+            reject(new Error(`VIDEO_FFMPEG_FAILED ${String(stderr || error.message).slice(0, 200)}`));
+            return;
+          }
+          resolve();
+        });
+      });
+      const { readFile } = await import('node:fs/promises');
+      return await readFile(outputPath);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   private exec(args: string[]): Promise<string> {

@@ -112,7 +112,10 @@ export function messageIds(messages: InboundMessage[]): string[] {
 }
 
 export function mediaPaths(messages: InboundMessage[]): string[] {
-  return messages
-    .map((message) => message.mediaPath)
-    .filter((path): path is string => typeof path === 'string' && path.length > 0);
+  return messages.flatMap((message) => [
+    ...(typeof message.mediaPath === 'string' && message.mediaPath.length > 0
+      ? [message.mediaPath]
+      : []),
+    ...(message.framePaths ?? []),
+  ]);
 }

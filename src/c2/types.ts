@@ -189,6 +189,10 @@ export interface ArchivedInbound {
   mediaSize?: number;
   /** #54：下载失败（重试后）标记；消息仍保留在服务流中 */
   mediaFailed?: boolean;
+  /** 视频原始文件落盘路径（证据留存，MM-03） */
+  videoPath?: string;
+  /** 视频关键帧路径，按顺序交给 Agent 做图像识别 */
+  framePaths?: string[];
 }
 
 export interface AuditEvent {

@@ -147,6 +147,8 @@ export interface InboundMessage {
   msgtime: number;
   msgtype?: string;
   mediaPath?: string;
+  /** 视频关键帧（MM-03）：与图片一样参与视觉识别 */
+  framePaths?: string[];
 }
 
 export interface Speaker {
