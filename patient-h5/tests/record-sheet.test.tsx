@@ -49,6 +49,13 @@ describe('RecordSheet', () => {
     expect(typeof body.idempotencyKey).toBe('string');
   });
 
+  it('保存前就能看到拍照 / 录像入口（不再只有保存后才出现）', () => {
+    render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
+    expect(screen.getByText(/可以拍一张、录一段/)).toBeInTheDocument();
+  });
+
   it('晚间回顾：可以不选任何项直接保存（不预选正常）', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(201, { ...record, kind: 'evening_review' }));
     const onSaved = vi.fn();

@@ -77,6 +77,57 @@ describe('TodayPage（H03 结构）', () => {
     expect(screen.getByText('专业团队一直在这里')).toBeInTheDocument();
   });
 
+  it('「下一件小事」的记录按钮直接打开记录面板，不再跳日历', async () => {
+    vi.mocked(fetch).mockReset();
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve(
+        String(input).endsWith('/me')
+          ? jsonResponse(200, { status: 'plan_active', displayName: null, reminderEnabled: true, serverTime: 0 })
+          : jsonResponse(200, {
+              date: '2026-11-25',
+              greeting: '早上好',
+              nextItem: {
+                id: 'cal_1',
+                title: '午餐时光',
+                purpose: '按时吃饭',
+                scheduledAt: Date.now(),
+                status: 'pending',
+                feedbackKind: 'record_meal',
+                overdue: false,
+              },
+              progress: { done: 0, missed: 0, needsHelp: 0, pending: 1, total: 1 },
+              quickRecord: { meal: true, review: true },
+              relatedArticles: [],
+              allDone: false,
+              companionDays: 5,
+            }),
+      ),
+    );
+    const onOpenCalendar = vi.fn();
+    const { container } = render(
+      <TodayPage
+        statusHint={null}
+        needOnboarding={false}
+        onStartOnboarding={vi.fn()}
+        onOpenCalendar={onOpenCalendar}
+        onOpenNurture={vi.fn()}
+        onOpenTeam={vi.fn()}
+        onUnauthorized={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('下一件小事')).toBeInTheDocument());
+
+    const cta = container.querySelector('.next-card__cta') as HTMLButtonElement;
+    expect(cta).toBeTruthy();
+    await userEvent.click(cta);
+
+    // 面板直接出现，且首屏就能看到拍摄入口
+    expect(await screen.findByLabelText(/吃了什么/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
+    expect(onOpenCalendar).not.toHaveBeenCalled();
+  });
+
   it('未完成建档时显示状态提示与建档入口', () => {
     vi.mocked(fetch).mockReset();
     vi.mocked(fetch).mockRejectedValue(new Error('no data'));
