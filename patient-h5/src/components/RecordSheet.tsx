@@ -24,7 +24,8 @@ import {
   type MealType,
 } from '../api.ts';
 import { isAudioRecordingSupported, startAudioRecording } from '../utils/recorder.ts';
-import type { RecordingHandle } from '../utils/recorder.ts';
+import type { AudioRecording, RecordingHandle } from '../utils/recorder.ts';
+import { readMediaDuration } from '../utils/media.ts';
 
 const MEAL_LABELS: Record<MealType, string> = {
   breakfast: '早餐',
@@ -94,8 +95,11 @@ export function RecordSheet({
   const [mediaState, setMediaState] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  /** 保存前先录好的语音，随记录一起上传 */
+  const [stagedAudio, setStagedAudio] = useState<AudioRecording | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const idKey = useRef(newIdempotencyKey());
-  const fileRef = useRef<HTMLInputElement | null>(null);
   const recordingRef = useRef<RecordingHandle | null>(null);
   const previewUrl = useRef<string | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
@@ -155,6 +159,11 @@ export function RecordSheet({
         if (pendingMedia) {
           await uploadSelectedMedia(record.id, pendingMedia);
           setPendingMedia(null);
+        }
+        if (stagedAudio) {
+          const audio = stagedAudio;
+          setStagedAudio(null);
+          await uploadAudio(record.id, audio);
         }
       } else {
         await createEveningReview({
@@ -247,11 +256,40 @@ export function RecordSheet({
     }
   };
 
-  const toggleRecording = async (): Promise<void> => {
-    if (!recordId) {
-      setMediaState('请先保存文字记录，再补录语音');
+  const uploadAudio = async (id: string, audio: AudioRecording): Promise<void> => {
+    setMediaState('正在上传语音…');
+    await uploadRecordMedia({
+      recordId: id,
+      kind: 'audio',
+      blob: audio.blob,
+      contentType: audio.contentType,
+      durationMs: audio.durationMs,
+    });
+    setMediaState('语音已保存，正在听你说的话…');
+    await followTranscript(id);
+  };
+
+  /** 记录还没保存就先暂存；已经保存了就直接上传 */
+  const pickMedia = async (file: File, kind: 'image' | 'video'): Promise<void> => {
+    if (kind === 'image') {
+      if (recordId) await uploadPhoto(file);
+      else setPendingMedia({ kind: 'image', file });
       return;
     }
+    try {
+      const durationMs = await readMediaDuration(file, 'video');
+      if (durationMs > 30_000) {
+        setMediaState('视频最长 30 秒，请重录或改用拍照');
+        return;
+      }
+      if (recordId) await uploadSelectedMedia(recordId, { kind: 'video', file, durationMs });
+      else setPendingMedia({ kind: 'video', file, durationMs });
+    } catch (err) {
+      setMediaState(err instanceof Error ? err.message : '无法读取这段视频');
+    }
+  };
+
+  const toggleRecording = async (): Promise<void> => {
     if (recording) {
       const handle = recordingRef.current;
       recordingRef.current = null;
@@ -259,16 +297,12 @@ export function RecordSheet({
       if (!handle) return;
       try {
         const audio = await handle.stop();
-        setMediaState('正在上传语音…');
-        await uploadRecordMedia({
-          recordId,
-          kind: 'audio',
-          blob: audio.blob,
-          contentType: audio.contentType,
-          durationMs: audio.durationMs,
-        });
-        setMediaState('语音已保存，正在听你说的话…');
-        await followTranscript(recordId);
+        if (!recordId) {
+          setStagedAudio(audio);
+          setMediaState(`已录好 ${Math.round(audio.durationMs / 1000)} 秒，保存后一起上传`);
+          return;
+        }
+        await uploadAudio(recordId, audio);
       } catch (err) {
         setMediaState(err instanceof Error ? `语音保存失败：${err.message}` : '语音保存失败，可重试');
       }
@@ -356,23 +390,67 @@ export function RecordSheet({
               placeholder="吃得怎么样"
             />
           </div>
+          {/* 保存前后共用的拍摄入口：入口没带媒体时，面板里也能直接拍/录 */}
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            style={{ display: 'none' }}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void pickMedia(file, 'image');
+            }}
+          />
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/*"
+            capture="environment"
+            style={{ display: 'none' }}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void pickMedia(file, 'video');
+            }}
+          />
+          {!recordId && (
+            <div className="sheet__capture">
+              <p className="muted">想说得清楚一点，可以拍一张、录一段，或者先说一句（都可以跳过）</p>
+              <div className="sheet__row">
+                <button type="button" className="btn btn-secondary btn-inline" onClick={() => photoInputRef.current?.click()}>
+                  拍照
+                </button>
+                <button type="button" className="btn btn-secondary btn-inline" onClick={() => videoInputRef.current?.click()}>
+                  录像
+                </button>
+                {canRecord && (
+                  <button
+                    type="button"
+                    className={`btn btn-inline ${recording ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => void toggleRecording()}
+                  >
+                    {recording ? '结束录音' : '说一句（可选）'}
+                  </button>
+                )}
+              </div>
+              {stagedAudio && (
+                <p className="muted">
+                  已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒语音，保存后一起上传
+                </p>
+              )}
+            </div>
+          )}
           {mediaState && <p className="muted">{mediaState}</p>}
           {recordId && (
             <div className="sheet__photo">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                style={{ display: 'none' }}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) void uploadPhoto(file);
-                }}
-              />
               <div className="sheet__row">
-                <button type="button" className="btn btn-secondary btn-inline" onClick={() => fileRef.current?.click()}>
+                <button type="button" className="btn btn-secondary btn-inline" onClick={() => photoInputRef.current?.click()}>
                   再拍一张（可选）
+                </button>
+                <button type="button" className="btn btn-secondary btn-inline" onClick={() => videoInputRef.current?.click()}>
+                  再录一段（可选）
                 </button>
                 {canRecord && (
                   <button
