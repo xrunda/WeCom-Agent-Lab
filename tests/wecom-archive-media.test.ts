@@ -61,6 +61,7 @@ function adapterWith(
   messages: ArchiveRecord[],
   isServiceGroup: (roomId: string) => boolean,
   transcribeVoice?: (audio: Buffer) => Promise<string>,
+  video?: { frames?: number; run?: (args: string[], input: Buffer) => Promise<Buffer> },
 ): WeComArchiveAdapter {
   return new WeComArchiveAdapter({
     binaryPath: '/bin/archive_dump',
@@ -68,6 +69,7 @@ function adapterWith(
     configPath: './config.txt',
     isServiceGroup,
     transcribeVoice,
+    ...(video ? { video } : {}),
     media: {
       rootDir: root,
       downloader: new MediaDownloader(source, { rootDir: root, retryDelayMs: 0 }),
@@ -299,5 +301,88 @@ test('未配置 ASR 时语音消息保持不处理', async () => {
 
     assert.equal(withMedia.length, 0);
     assert.equal(source.calls, 0);
+  });
+});
+
+
+const MP4 = Buffer.from('fake-mp4-video-bytes');
+const WAV = Buffer.alloc(2_048, 1);
+const JPG = Buffer.alloc(1_024, 2);
+
+function videoRecord(overrides: Partial<ArchiveRecord> = {}): ArchiveRecord {
+  return {
+    msgid: 'msg_video_1',
+    action: 'recv',
+    from: 'wmCUSTOMER',
+    roomid: 'wrGROUP1',
+    msgtime: 1_000,
+    msgtype: 'video',
+    video: { sdkfileid: 'video-1', md5: md5Of(MP4), filesize: MP4.length },
+    ...overrides,
+  };
+}
+
+test('视频：抽音轨转写 + 关键帧交给 Agent，原文落盘存证', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: MP4, isFinish: true });
+    const runs: string[][] = [];
+    const adapter = adapterWith(
+      root,
+      source,
+      [videoRecord()],
+      () => true,
+      async (audio) => (audio.equals(WAV) ? '中午吃了牛肉面' : ''),
+      {
+        frames: 2,
+        run: async (args) => {
+          runs.push(args);
+          return args.includes('-vn') ? WAV : JPG;
+        },
+      },
+    );
+
+    const messages = await adapter.listInboundMessages({
+      roomIds: ['wrGROUP1'],
+      excludeSender: 'LiGuang',
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+    assert.equal(messages.length, 1);
+    const message = messages[0]!;
+    assert.equal(message.msgtype, 'video');
+    assert.equal(message.text, '[视频] 中午吃了牛肉面');
+    assert.equal(message.framePaths?.length, 2);
+    assert.ok(message.videoPath?.endsWith('msg_video_1.mp4'));
+    // 帧文件真的落盘
+    const frame = await readFile(message.framePaths![0]!);
+    assert.equal(frame.length, JPG.length);
+    // 先抽音轨（-vn），再抽帧
+    assert.ok(runs.some((args) => args.includes('-vn')));
+    assert.ok(runs.some((args) => args.includes('-frames:v')));
+  });
+});
+
+test('视频下载失败：不静默丢弃，写兜底文案让 Agent 请客户补充', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource(new Error('boom'));
+    const adapter = adapterWith(
+      root,
+      source,
+      [videoRecord()],
+      () => true,
+      async () => 'x',
+      { run: async () => JPG },
+    );
+    const messages = await adapter.listInboundMessages({
+      roomIds: ['wrGROUP1'],
+      excludeSender: 'LiGuang',
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+    assert.equal(messages.length, 1);
+    assert.match(messages[0]!.text, /未能识别视频内容/);
+    assert.equal(messages[0]!.framePaths, undefined);
   });
 });
