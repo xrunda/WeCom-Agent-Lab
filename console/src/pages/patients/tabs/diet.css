@@ -104,3 +104,13 @@
   flex-direction: column;
   gap: 4px;
 }
+
+/* 群视频：和 H5 视频卡一样直接内嵌播放 */
+.diet-video-inline {
+  width: 100%;
+  max-width: 420px;
+  max-height: 260px;
+  border-radius: 8px;
+  background: #0b1210;
+  margin-bottom: 10px;
+}
