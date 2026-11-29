@@ -3131,3 +3131,19 @@ dialog:modal {
   font-size: 12px;
   color: var(--ink-soft);
 }
+
+.record-context {
+  margin: -4px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef4ec;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.record-context__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}

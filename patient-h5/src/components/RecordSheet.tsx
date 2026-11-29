@@ -34,6 +34,11 @@ const MEAL_LABELS: Record<MealType, string> = {
   snack: '加餐',
 };
 
+function formatContextTime(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
 const REVIEW_OPTIONS = {
   overall: [
     { key: 'good', label: '不错' },
@@ -62,14 +67,22 @@ export interface InitialMedia {
   durationMs?: number;
 }
 
+export interface RecordContext {
+  /** 正在记录的计划事项（来自日历），让患者知道这顿饭落到哪 */
+  title: string;
+  scheduledAt: number;
+}
+
 interface Props {
   mode: 'meal' | 'review';
   defaultMealType: MealType;
   linkedCalendarItemId?: string;
   /** 入口（快门卡）带进来的照片 / 视频 */
   initialMedia?: InitialMedia;
+  /** 从日历事项进来时带上标题与时间，面板顶部明确显示 */
+  context?: RecordContext;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, recordId?: string) => void;
 }
 
 export function RecordSheet({
@@ -77,6 +90,7 @@ export function RecordSheet({
   defaultMealType,
   linkedCalendarItemId,
   initialMedia,
+  context,
   onClose,
   onSaved,
 }: Props) {
@@ -186,7 +200,7 @@ export function RecordSheet({
         if (recordId) {
           await confirmRecordFoods(recordId, foods);
           setSavedFlash('文字已更新');
-          onSaved('已更新这一餐');
+          onSaved('已更新这一餐', recordId ?? undefined);
           return;
         }
         const record = await createMealRecord({
@@ -199,7 +213,7 @@ export function RecordSheet({
         });
         setRecordId(record.id);
         setSavedFlash('已保存 ✓');
-        onSaved('已记录这一餐');
+        onSaved('已记录这一餐', record.id);
         // 媒体与转写在后台继续，不阻塞按钮：否则会「正在保存…」卡一分钟
         if (pendingMedia) {
           const media = pendingMedia;
@@ -369,6 +383,12 @@ export function RecordSheet({
   return (
     <Sheet open onClose={onClose} label={mode === 'meal' ? '记录这一餐' : '晚间回顾'}>
       <h2>{mode === 'meal' ? '记录这一餐' : '晚间回顾'}</h2>
+      {mode === 'meal' && context && (
+        <p className="record-context">
+          {formatContextTime(context.scheduledAt)} · {context.title}
+          <span className="record-context__hint">这顿记录会落到这一项上</span>
+        </p>
+      )}
 
       {error && (
         <div className="notice notice-error" role="alert">

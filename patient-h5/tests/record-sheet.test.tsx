@@ -42,13 +42,29 @@ describe('RecordSheet', () => {
     await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭、清蒸鱼');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('已记录这一餐'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('已记录这一餐', 'rec_1'));
     const body = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
     expect(body.kind).toBe('meal');
     expect(body.meal.mealType).toBe('lunch');
     expect(body.meal.confirmedFoods).toEqual([{ name: '米饭' }, { name: '清蒸鱼' }]);
     expect(body.linkedCalendarItemIds).toEqual(['cal_1']);
     expect(typeof body.idempotencyKey).toBe('string');
+  });
+
+  it('从日历事项进来时，顶部明确显示正在记录哪一项、几点', () => {
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="breakfast"
+        context={{ title: '三餐按点开饭', scheduledAt: new Date(2026, 10, 29, 7, 30).getTime() }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/07:30 · 三餐按点开饭/)).toBeInTheDocument();
+    expect(screen.getByText(/落到这一项上/)).toBeInTheDocument();
+    // 餐次默认跟随事项时间，不是写死午餐
+    expect(screen.getByRole('button', { name: '早餐' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('保存前就能看到拍照 / 录像入口（不再只有保存后才出现）', () => {

@@ -9,6 +9,7 @@ import { ApiError, fetchCalendar, fetchMe, submitItemFeedback, type CalendarItem
 import { ASSETS } from '../assets.ts';
 import { AssetSlot } from '../components/AssetSlot.tsx';
 import { fetchRecordDetail } from '../api.ts';
+import { MEAL_LABELS, mealTypeForTime } from '../utils/meals.ts';
 import type { RecordMediaView } from '../api.ts';
 import { Icon, type IconName } from '../components/Icon.tsx';
 import { RecordSheet } from '../components/RecordSheet.tsx';
@@ -92,6 +93,26 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
           setError(err instanceof Error ? err.message : '加载失败');
         }
       });
+  };
+
+  /** 记录刚保存时媒体还在后台上传：轮询几次，直到缩略图能取到 */
+  const refreshThumbUntilMedia = async (itemId: string, recordId: string): Promise<void> => {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      try {
+        const detail = await fetchRecordDetail(recordId);
+        const media = (detail.media ?? []).filter(
+          (item) => item.kind === 'image' || item.kind === 'video',
+        );
+        if (media.length > 0) {
+          setItemMedia((prev) => ({ ...prev, [itemId]: detail.media ?? [] }));
+          requestedThumbs.current.add(itemId);
+          return;
+        }
+      } catch {
+        // 下一轮再试
+      }
+    }
   };
 
   useEffect(() => {
@@ -574,13 +595,16 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
       {recordItem && (
         <RecordSheet
           mode="meal"
-          defaultMealType="lunch"
+          defaultMealType={mealTypeForTime(recordItem.scheduledAt)}
           linkedCalendarItemId={recordItem.id}
+          context={{ title: recordItem.title, scheduledAt: recordItem.scheduledAt }}
           onClose={() => setRecordItem(null)}
-          onSaved={(message) => {
-            setNotice(message);
+          onSaved={(_message, savedRecordId) => {
+            const label = MEAL_LABELS[mealTypeForTime(recordItem.scheduledAt)];
+            setNotice(`已记录 ${formatTime(recordItem.scheduledAt)} ${label}，缩略图已更新`);
             setRecordItem(null);
             load();
+            if (savedRecordId) void refreshThumbUntilMedia(recordItem.id, savedRecordId);
           }}
         />
       )}
