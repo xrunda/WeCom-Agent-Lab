@@ -16,6 +16,7 @@ import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import type { InitialMedia } from '../components/RecordSheet.tsx';
 import { readMediaDuration } from '../utils/media.ts';
+import { mealTypeForTime } from '../utils/meals.ts';
 import { TabHeader } from '../components/TabHeader.tsx';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -342,7 +343,14 @@ export function TodayPage({
       {sheet && (
         <RecordSheet
           mode={sheet}
-          defaultMealType={defaultMealType()}
+          defaultMealType={
+            sheet === 'meal' && today?.nextItem?.feedbackKind === 'record_meal'
+              ? mealTypeForTime(today.nextItem.scheduledAt)
+              : defaultMealType()
+          }
+          {...(sheet === 'meal' && today?.nextItem?.feedbackKind === 'record_meal'
+            ? { context: { title: today.nextItem.title, scheduledAt: today.nextItem.scheduledAt } }
+            : {})}
           {...(today?.nextItem && today.nextItem.feedbackKind !== 'checkin'
             ? { linkedCalendarItemId: today.nextItem.id }
             : {})}
