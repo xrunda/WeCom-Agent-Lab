@@ -97,6 +97,9 @@ export function RecordSheet({
   const [recording, setRecording] = useState(false);
   /** 保存前先录好的语音，随记录一起上传 */
   const [stagedAudio, setStagedAudio] = useState<AudioRecording | null>(null);
+  /** 保存完成后的可见反馈（避免「点了没反应」） */
+  const [savedFlash, setSavedFlash] = useState<string | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const idKey = useRef(newIdempotencyKey());
@@ -112,6 +115,17 @@ export function RecordSheet({
     },
     [],
   );
+
+  // 录音计时：让「点一下就开始录」这件事看得见
+  useEffect(() => {
+    if (!recording) {
+      setRecordingSeconds(0);
+      return;
+    }
+    setRecordingSeconds(0);
+    const timer = setInterval(() => setRecordingSeconds((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
 
   useEffect(() => {
     if (!pendingMedia) {
@@ -146,6 +160,13 @@ export function RecordSheet({
           .split(/[、,，\s]+/)
           .filter(Boolean)
           .map((name) => ({ name }));
+        // 已经保存过：按钮变成「更新这一餐」，只更新文字，不再新建记录
+        if (recordId) {
+          await confirmRecordFoods(recordId, foods);
+          setSavedFlash('文字已更新');
+          onSaved('已更新这一餐');
+          return;
+        }
         const record = await createMealRecord({
           occurredAt: Date.now(),
           mealType,
@@ -155,15 +176,18 @@ export function RecordSheet({
           idempotencyKey: idKey.current,
         });
         setRecordId(record.id);
+        setSavedFlash('已保存 ✓');
         onSaved('已记录这一餐');
+        // 媒体与转写在后台继续，不阻塞按钮：否则会「正在保存…」卡一分钟
         if (pendingMedia) {
-          await uploadSelectedMedia(record.id, pendingMedia);
+          const media = pendingMedia;
           setPendingMedia(null);
+          void uploadSelectedMedia(record.id, media);
         }
         if (stagedAudio) {
           const audio = stagedAudio;
           setStagedAudio(null);
-          await uploadAudio(record.id, audio);
+          void uploadAudio(record.id, audio);
         }
       } else {
         await createEveningReview({
@@ -207,7 +231,7 @@ export function RecordSheet({
         durationMs,
       });
       setMediaState('视频已保存，正在听你说的话…');
-      await followTranscript(id);
+      void followTranscript(id);
     } catch (err) {
       // 媒体失败不影响已保存的记录
       setMediaState(err instanceof Error ? `上传失败：${err.message}` : '上传失败，可重试');
@@ -266,7 +290,7 @@ export function RecordSheet({
       durationMs: audio.durationMs,
     });
     setMediaState('语音已保存，正在听你说的话…');
-    await followTranscript(id);
+    void followTranscript(id);
   };
 
   /** 记录还没保存就先暂存；已经保存了就直接上传 */
@@ -332,25 +356,7 @@ export function RecordSheet({
 
       {mode === 'meal' ? (
         <>
-          {pendingMedia && (
-            <div className="sheet__preview">
-              {pendingMedia.kind === 'image' ? (
-                <img src={previewSrc ?? undefined} alt="这一餐的照片" />
-              ) : (
-                <video src={previewSrc ?? undefined} controls playsInline muted />
-              )}
-              <button
-                type="button"
-                className="btn btn-ghost btn-inline"
-                onClick={() => {
-                  setPendingMedia(null);
-                  setMediaState(null);
-                }}
-              >
-                删除这张{ pendingMedia.kind === 'image' ? '照片' : '视频' }
-              </button>
-            </div>
-          )}
+
           <div className="sheet__row">
             {(Object.keys(MEAL_LABELS) as MealType[]).map((key) => (
               <button
@@ -416,33 +422,62 @@ export function RecordSheet({
             }}
           />
           {!recordId && (
-            <div className="sheet__capture">
-              <p className="muted">想说得清楚一点，可以拍一张、录一段，或者先说一句（都可以跳过）</p>
-              <div className="sheet__row">
-                <button type="button" className="btn btn-secondary btn-inline" onClick={() => photoInputRef.current?.click()}>
+            <div className="capture-card">
+              <p className="capture-card__hint">想说得清楚一点：拍一张、录一段，或者直接说一句（都可以跳过）</p>
+              <div className="capture-card__actions">
+                <button type="button" className="capture-action" onClick={() => photoInputRef.current?.click()}>
+                  <span className="capture-action__emoji" aria-hidden="true">📷</span>
                   拍照
                 </button>
-                <button type="button" className="btn btn-secondary btn-inline" onClick={() => videoInputRef.current?.click()}>
+                <button type="button" className="capture-action" onClick={() => videoInputRef.current?.click()}>
+                  <span className="capture-action__emoji" aria-hidden="true">🎬</span>
                   录像
                 </button>
                 {canRecord && (
                   <button
                     type="button"
-                    className={`btn btn-inline ${recording ? 'btn-primary' : 'btn-secondary'}`}
+                    className={`capture-action capture-action--mic${recording ? ' is-recording' : ''}`}
                     onClick={() => void toggleRecording()}
                   >
-                    {recording ? '结束录音' : '说一句（可选）'}
+                    <span className="capture-action__emoji" aria-hidden="true">{recording ? '⏹' : '🎙'}</span>
+                    {recording ? `录音中 ${recordingSeconds}s · 点我结束` : '说一句'}
                   </button>
                 )}
               </div>
+              {pendingMedia && (
+                <div className="capture-card__preview">
+                  {pendingMedia.kind === 'image' ? (
+                    <img src={previewSrc ?? undefined} alt="已选好的照片" />
+                  ) : (
+                    <video src={previewSrc ?? undefined} controls playsInline muted />
+                  )}
+                  <div className="capture-card__preview-meta">
+                    <span>{pendingMedia.kind === 'image' ? '已选好这张照片' : '已选好这段视频'}</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-inline"
+                      onClick={() => {
+                        setPendingMedia(null);
+                        setMediaState(null);
+                      }}
+                    >
+                      删除重选
+                    </button>
+                  </div>
+                </div>
+              )}
               {stagedAudio && (
-                <p className="muted">
+                <p className="capture-card__audio">
                   已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒语音，保存后一起上传
                 </p>
               )}
             </div>
           )}
-          {mediaState && <p className="muted">{mediaState}</p>}
+          {mediaState && (
+            <p className="capture-status" role="status">
+              {mediaState}
+            </p>
+          )}
           {recordId && (
             <div className="sheet__photo">
               <div className="sheet__row">
@@ -450,7 +485,7 @@ export function RecordSheet({
                   再拍一张（可选）
                 </button>
                 <button type="button" className="btn btn-secondary btn-inline" onClick={() => videoInputRef.current?.click()}>
-                  再录一段（可选）
+                  再录一段
                 </button>
                 {canRecord && (
                   <button
@@ -458,7 +493,7 @@ export function RecordSheet({
                     className={`btn btn-inline ${recording ? 'btn-primary' : 'btn-secondary'}`}
                     onClick={() => void toggleRecording()}
                   >
-                    {recording ? '结束录音' : '说一句补录'}
+                    {recording ? `录音中 ${recordingSeconds}s · 点我结束` : '补录语音'}
                   </button>
                 )}
               </div>
@@ -514,8 +549,13 @@ export function RecordSheet({
       )}
 
       <div className="sheet__actions">
+        {savedFlash && (
+          <p className="save-flash" role="status">
+            {savedFlash}
+          </p>
+        )}
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-          {busy ? '正在保存…' : '保存'}
+          {busy ? '正在保存…' : recordId ? '更新这一餐' : '保存'}
         </button>
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           关闭
