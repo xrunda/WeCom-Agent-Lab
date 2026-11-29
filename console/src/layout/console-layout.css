@@ -152,7 +152,7 @@
   padding: 0 14px;
   overflow: hidden;
   color: var(--sider-ink);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 44px;
   white-space: nowrap;
   border-radius: 8px;
@@ -216,10 +216,10 @@
   box-shadow: 0 0 0 1px rgba(11, 37, 41, 0.9);
 }
 
-/* 分组内菜单：一级 14px、二级 12px，父子层级不再倒挂 */
+/* 分组内菜单：一级 15px、二级 14px，父子层级不再倒挂 */
 .nav-item--sub {
   height: 38px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 38px;
 }
 
@@ -231,7 +231,7 @@
 .nav-item--nested {
   height: 36px;
   padding-left: 30px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 36px;
 }
 
@@ -267,7 +267,7 @@
   margin-top: 8px;
   padding: 0 14px;
   color: var(--sider-muted);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 38px;
   letter-spacing: 0.06em;
