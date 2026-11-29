@@ -57,6 +57,7 @@ const METRIC_OPTIONS = (Object.keys(CHRONIC_METRICS) as ChronicMetric[]).map((ke
 const SOURCE_COLOR: Record<ChronicSource, string> = {
   advisor: 'green',
   agent: 'blue',
+  h5: 'cyan',
 };
 
 interface MeasurementFormValues {

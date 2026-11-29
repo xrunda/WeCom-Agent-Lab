@@ -207,11 +207,12 @@ export const CHRONIC_METRICS = {
 } as const;
 
 export type ChronicMetric = keyof typeof CHRONIC_METRICS;
-export type ChronicSource = 'advisor' | 'agent';
+export type ChronicSource = 'advisor' | 'agent' | 'h5';
 
 export const CHRONIC_SOURCE_LABELS: Record<ChronicSource, string> = {
   advisor: '顾问录入',
   agent: '对话提取',
+  h5: '患者自填',
 };
 
 export interface ChronicMeasurement {

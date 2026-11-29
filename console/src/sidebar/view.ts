@@ -363,9 +363,15 @@ function chronicHtml(data: SidebarContextData, consoleUrl?: string): string {
             measurement.secondaryValue !== null
               ? `${measurement.value}/${measurement.secondaryValue}`
               : `${measurement.value}`;
-          // 对话提取的数值还没被顾问核对，标出来，别让人当成已确认
-          const unverified = measurement.source === 'agent'
-            ? '<span class="metric-src">对话提取</span>'
+          // 对话提取 / 患者自填的数值还没被顾问核对，标出来，别让人当成已确认
+          const sourceLabel =
+            measurement.source === 'agent'
+              ? '对话提取'
+              : measurement.source === 'h5'
+                ? '患者自填'
+                : '';
+          const unverified = sourceLabel
+            ? `<span class="metric-src">${sourceLabel}</span>`
             : '';
           const contextText = measurement.context
             ? (CONTEXT_LABEL[measurement.context] ?? measurement.context)

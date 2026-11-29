@@ -69,7 +69,7 @@ export interface SidebarChronicMeasurementView {
   /** 血糖测量情境（空腹 / 餐后 2 小时…） */
   context: string | null;
   measuredAt: number;
-  source: 'advisor' | 'agent';
+  source: 'advisor' | 'agent' | 'h5';
 }
 
 export interface SidebarChronicMedicationView {
