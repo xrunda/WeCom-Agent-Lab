@@ -2868,3 +2868,64 @@ dialog:modal {
   margin: 4px 0 0;
   font-size: 13px;
 }
+
+/* MM-02 快门卡：用一张真实餐食照片做入口，短按拍照、长按录像 */
+.quick-card--shutter {
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+  color: #fff;
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.quick-card__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 24, 18, 0.15) 0%, rgba(12, 24, 18, 0.72) 100%);
+  z-index: -1;
+}
+
+.quick-card--shutter .quick-card__title,
+.quick-card--shutter .quick-card__hint {
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.quick-card__icon--overlay {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 8px;
+}
+
+/* 记录面板里的照片 / 视频预览与转写 */
+.sheet__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sheet__preview img,
+.sheet__preview video {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #0b1210;
+}
+
+.sheet__transcript {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f3f7f1;
+  margin-bottom: 12px;
+}
+
+.sheet__transcript p {
+  margin: 0 0 8px;
+}

@@ -72,7 +72,8 @@ describe('TodayPage（H03 结构）', () => {
     });
     expect(screen.getByText('下一件小事')).toBeInTheDocument();
     expect(screen.getByText('今天的健康节奏')).toBeInTheDocument();
-    expect(screen.getByText('拍照记餐')).toBeInTheDocument();
+    expect(screen.getAllByText('记录这一餐').length).toBeGreaterThan(0);
+    expect(screen.getByText('短按拍照 · 长按录像')).toBeInTheDocument();
     expect(screen.getByText('专业团队一直在这里')).toBeInTheDocument();
   });
 
