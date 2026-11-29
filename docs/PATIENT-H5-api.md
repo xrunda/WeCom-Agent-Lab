@@ -506,7 +506,7 @@
 
 ### 7.3 `GET /zhiban/h5/records/{id}`
 
-角色：患者会话。详情（识别候选 + 确认结果 + 修订历史）。响应 `200`：patient_record，并附带 `media: [media]`（种类、MIME、时长、识别状态），前端按此渲染照片 / 音频 / 视频与「识别中」。识别中返回当前 `recognition.status`，前端轮询 ≤3s；超过 60s 状态置 `timeout`。
+角色：患者会话。详情（识别候选 + 确认结果 + 修订历史）。响应 `200`：patient_record，并附带 `media: [media]`（种类、MIME、时长、识别状态、口述转写 `transcript`），前端按此渲染照片 / 音频 / 视频与「识别中」。识别中返回当前 `recognition.status`，前端轮询 ≤3s；超过 60s 状态置 `timeout`。
 
 ### 7.4 `POST /zhiban/h5/records/{id}/confirm`
 

@@ -437,6 +437,7 @@ H5 端记录的统一实体。
 | `source` | enum | 否 | `h5`（患者上传）/ `wecom`（企微归档） |
 | `status` | enum | 否 | 识别状态机 `pending` / `processing` / `done` / `failed` / `skipped`；音频 / 视频先落 `pending`，由识别 worker 推进 |
 | `uploadedAt` | number | 是 | 媒体真正落到存储的时刻；直传预留后为空，`POST /media/{id}/uploaded` 确认后回填 |
+| `transcript` | string | 是 | 音频 / 视频的口述转写（≤500 字），由转写 worker 写入；只用于这条记录，不写日志 |
 | `attempts` | number | 否 | 识别尝试次数，重试调度用 |
 | `nextRetryAt` | number | 是 | 下次重试时刻（指数退避） |
 | `errorCode` | string | 是 | 例如 `RECOGNITION_FAILED` |
@@ -448,6 +449,7 @@ H5 端记录的统一实体。
 - 当前落盘在 `mediaRootDir`；切 OSS 是存储层配置，元数据不变（MM-01 后续）。
 - **存储位置**：图片始终留在本地 `mediaRootDir`（控制台饮食记录按 `meal_logs.mediaPath` 直接读文件）；音频 / 视频在配置了腾讯云 COS 时由浏览器预签名直传，服务端用内网域名读取。对象 key 即 `med_` id。Bucket 私有读，回放走 10 分钟预签名 URL。
 - 识别 worker、转码（webm/opus → ASR 格式、视频抽音轨/关键帧）与重试在后续 PR 接入；本 PR 只保证「收得下、存得住、状态可查」。
+- **语音转写 worker（已接入，口述优先）**：每 15 秒取最多 3 条 `pending` / 到期的 `failed` 音视频 → ffmpeg 抽 16k 单声道 WAV → 腾讯云一句话识别 → 写 `transcript`、置 `done`。失败退避 30s / 2min，3 次用尽后停在 `failed`（`errorCode` 可见）。日志只记媒体 id 尾号与错误码，不记转写正文。ffmpeg 或 ASR 凭据缺失时 worker 不启动，媒体保持 `pending`，不假装成功。菜名结构化（把口述变成候选食物）在后续迭代用模型做。
 
 ### 3.10 followup_request —— 跟进请求（团队任务）
 
