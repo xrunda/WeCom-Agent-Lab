@@ -111,7 +111,10 @@ export class MediaRecognitionWorker {
       media.errorCode = code;
       media.status = 'failed';
       media.updatedAt = this.deps.now();
-      if (media.attempts < MEDIA_MAX_ATTEMPTS) {
+      if (!isRetryable(code)) {
+        // 没音轨 / 没听到人声 / 输入损坏：重试只会再花一次 ASR 钱
+        media.attempts = MEDIA_MAX_ATTEMPTS;
+      } else if (media.attempts < MEDIA_MAX_ATTEMPTS) {
         media.nextRetryAt = media.updatedAt + RETRY_DELAYS_MS[media.attempts - 1]!;
       }
       await this.deps.save(media);
@@ -135,6 +138,24 @@ export class WorkerError extends Error {
     this.name = 'WorkerError';
     this.code = code;
   }
+}
+
+/** 输入本身有问题（没音轨、没听到人声、格式损坏）时不重试 */
+const NON_RETRYABLE = new Set([
+  'EMPTY_TRANSCRIPT',
+  'EXTRACT_EMPTY',
+  'FFMPEG_FAILED',
+  'FFMPEG_UNAVAILABLE',
+  'ASR_EMPTY_AUDIO',
+  'ASR_UNKNOWN_FORMAT',
+  'ASR_TOO_LARGE',
+]);
+
+function isRetryable(code: string): boolean {
+  if (NON_RETRYABLE.has(code)) return false;
+  // 腾讯云把「这段音频识别不出内容」也放在 FailedOperation 下
+  if (code.startsWith('ASR_FailedOperation')) return false;
+  return true;
 }
 
 function errorCodeOf(error: unknown): string {
