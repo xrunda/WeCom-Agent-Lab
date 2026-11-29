@@ -78,6 +78,20 @@ describe('CalendarPage（一天三餐）', () => {
     expect(screen.getByText(/两份蔬菜、主食一拳/)).toBeInTheDocument();
   });
 
+  it('保留日历本身：节气倒计时、展开月历、日期条都在，下面的三餐入口也在', async () => {
+    mockApi({ items: [item()] });
+    render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByLabelText('下一个节气')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '展开月历' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: '本周' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '展开月历' }));
+    expect(screen.getByRole('grid', { name: '本月日历' })).toBeInTheDocument();
+    // 下半部分的三餐入口仍然保留
+    expect(screen.getByText('今天吃什么')).toBeInTheDocument();
+  });
+
   it('点「记录这一餐」直接打开对应餐次的面板，并显示建议事项', async () => {
     mockApi({ items: [item()] });
     render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
