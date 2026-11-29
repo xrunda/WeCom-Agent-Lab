@@ -283,7 +283,13 @@ function localDateOf(at: number, timeZone: string): string {
 
 const MEAL_TYPES: readonly MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
-/** 音频 / 视频的公共校验：类型、大小、时长；服务端上传与直传预留共用 */
+/**
+ * 音频 / 视频的公共校验：类型与大小必查；时长有就校验，没有也不拒。
+ *
+ * 安卓企微等 webview 里读不到 HEVC 视频的元数据，前端拿不到时长——
+ * 把时长交给服务端转写时从音轨判断（worker 写入并校验 30 秒），
+ * 否则用户录完视频点保存会卡在「读不到时长」。
+ */
 function assertAvMedia(media: {
   kind: MediaKind;
   bytes: number;
@@ -296,8 +302,9 @@ function assertAvMedia(media: {
     throw new RecordError('VALIDATION_FAILED', '音频 / 视频不能超过 50MB');
   }
   const duration = media.durationMs;
-  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
-    throw new RecordError('VALIDATION_FAILED', '音频 / 视频需要带上时长');
+  if (duration === undefined) return;
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new RecordError('VALIDATION_FAILED', '时长不合法');
   }
   if (duration > MEDIA_MAX_AV_DURATION_MS) {
     throw new RecordError('VALIDATION_FAILED', '音频 / 视频最长 30 秒');
@@ -584,7 +591,9 @@ export class RecordService {
       kind: input.media.kind,
       mimeType: input.media.mimeType,
       bytes: input.media.bytes,
-      durationMs: Math.round(input.media.durationMs!),
+      ...(input.media.durationMs === undefined
+        ? {}
+        : { durationMs: Math.round(input.media.durationMs) }),
       source: input.media.source ?? 'h5',
       sha256: input.media.sha256,
       exifStripped: false,
@@ -627,7 +636,9 @@ export class RecordService {
       kind: input.media.kind,
       mimeType: input.media.mimeType,
       bytes: input.media.bytes,
-      durationMs: Math.round(input.media.durationMs!),
+      ...(input.media.durationMs === undefined
+        ? {}
+        : { durationMs: Math.round(input.media.durationMs) }),
       source: input.media.source ?? 'h5',
       sha256: '',
       exifStripped: false,

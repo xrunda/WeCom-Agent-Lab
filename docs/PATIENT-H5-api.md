@@ -470,7 +470,7 @@
 ```
 
 - `kind` 只接受 `audio` / `video`；图片继续走 7.2（照片接口做 EXIF 剥离与识别）。
-- `durationMs` 必填：`0 < ms ≤ 30000`；音频 / 视频 ≤ 50MB。超限或类型不符返回 `422 VALIDATION_FAILED`。
+- `durationMs` 可选：有值时要求 `0 < ms ≤ 30000`；读不到（安卓 webview 解不了 HEVC 元数据）时可以不带，由转写 worker 从音轨补齐并在超过 30 秒时判 `MEDIA_TOO_LONG`。音频 / 视频 ≤ 50MB。
 - MIME 按文件头嗅探，不信任客户端：视频只收 MP4 / MOV / WebM，音频收 MP4 / WebM / OGG / WAV / MP3 / AMR。
 - 只负责收、校验与存证，识别在队列里做：`status=pending`，由识别 worker 推进为 `processing → done/failed`；转码与重试在后续迭代接入。
 - 一条记录可以挂多个媒体（图 + 音 + 视频），按上传顺序返回。

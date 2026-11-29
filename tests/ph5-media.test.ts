@@ -147,7 +147,7 @@ test('音频 / 视频挂到同一条记录：元数据与排队状态落库，�
   assert.equal(service.mediaById('pat_b', video.media.id), undefined);
 });
 
-test('音频 / 视频限额：超过 30 秒、缺时长、超过 50MB 都拒绝', async () => {
+test('音频 / 视频限额：超过 30 秒、超过 50MB 拒绝；缺时长允许（服务端从音轨补）', async () => {
   const { service } = setup();
   const record = await meal(service);
   const base = {
@@ -172,14 +172,12 @@ test('音频 / 视频限额：超过 30 秒、缺时长、超过 50MB 都拒绝'
       error instanceof RecordError && /最长 30 秒/.test(error.message),
   );
 
-  await assert.rejects(
-    () =>
-      service.attachMedia({
-        ...base,
-        media: { ...base.media, durationMs: undefined },
-      }),
-    (error: unknown) => error instanceof RecordError && /时长/.test(error.message),
-  );
+  // 安卓 webview 读不到时长：允许先存，worker 从音轨补齐并校验 30 秒
+  const unknownDuration = await service.attachMedia({
+    ...base,
+    media: { ...base.media, durationMs: undefined },
+  });
+  assert.equal(unknownDuration.media.durationMs, undefined);
 
   await assert.rejects(
     () =>

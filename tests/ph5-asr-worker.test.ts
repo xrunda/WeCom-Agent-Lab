@@ -64,7 +64,7 @@ function harness(options: {
         return true;
       },
       async extract() {
-        return { audio: Buffer.from('wav-bytes'), format: 'wav' as const };
+        return { audio: Buffer.alloc(2_048, 1), format: 'wav' as const };
       },
     },
     recognizer: {
@@ -112,6 +112,34 @@ test('转写失败：状态 failed、记错误码、30 秒后重试', async () =
   assert.equal(final.attempts, 1);
   assert.equal(final.nextRetryAt, NOW + 30_000);
   assert.match(h.logs.join('\n'), /转写失败/);
+});
+
+test('前端没给时长：从 WAV 实际长度补齐；超过 30 秒直接判失败不重试', async () => {
+  const short = harness({ items: [media({ durationMs: undefined })] });
+  await short.worker.tick();
+  assert.equal(short.saved.at(-1)?.status, 'done');
+  assert.equal(short.saved.at(-1)?.durationMs, 64, '2048 字节 / 32KB 每秒');
+
+  const long = harness({ items: [media({ durationMs: undefined })] });
+  long.worker = new MediaRecognitionWorker({
+    now: () => NOW,
+    pending: () => [media({ durationMs: undefined })],
+    storage: { get: async () => Buffer.alloc(32_000 * 31, 1) },
+    extractor: {
+      available: async () => true,
+      extract: async () => ({ audio: Buffer.alloc(32_000 * 31, 1), format: 'wav' as const }),
+    },
+    recognizer: { transcribe: async () => 'x' },
+    save: async (item) => {
+      long.saved.push({ ...item });
+    },
+  });
+  await long.worker.tick();
+  const final = long.saved.at(-1)!;
+  assert.equal(final.status, 'failed');
+  assert.equal(final.errorCode, 'MEDIA_TOO_LONG');
+  assert.equal(final.attempts, MEDIA_MAX_ATTEMPTS);
+  assert.equal(final.nextRetryAt, undefined);
 });
 
 test('输入本身有问题（例如视频没人声）不再重试，避免反复花钱', async () => {

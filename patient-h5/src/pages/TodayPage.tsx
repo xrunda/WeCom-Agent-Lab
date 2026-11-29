@@ -15,7 +15,6 @@ import { Icon } from '../components/Icon.tsx';
 import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import type { InitialMedia } from '../components/RecordSheet.tsx';
-import { readMediaDuration } from '../utils/media.ts';
 import { mealTypeForTime } from '../utils/meals.ts';
 import { TabHeader } from '../components/TabHeader.tsx';
 
@@ -271,19 +270,9 @@ export function TodayPage({
                 const file = event.target.files?.[0];
                 event.target.value = '';
                 if (!file) return;
-                void (async () => {
-                  try {
-                    const durationMs = await readMediaDuration(file, 'video');
-                    if (durationMs > 30_000) {
-                      setNotice('视频最长 30 秒，请重录或改用拍照');
-                      return;
-                    }
-                    setCaptured({ kind: 'video', file, durationMs });
-                    setSheet('meal');
-                  } catch (err) {
-                    setNotice(err instanceof Error ? err.message : '无法读取这段视频');
-                  }
-                })();
+                // 时长由服务端从音轨判断，客户端不读元数据（安卓 webview 对 HEVC 会卡住）
+                setCaptured({ kind: 'video', file });
+                setSheet('meal');
               }}
             />
             <button
