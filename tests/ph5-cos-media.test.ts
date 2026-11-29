@@ -49,7 +49,8 @@ test('COS 配置：缺任一项回退本地；默认公网/内网域名按地域
     COS_SECRET_KEY: 'key',
   });
   assert.equal(config?.publicEndpoint, 'cos.ap-tokyo.myqcloud.com');
-  assert.equal(config?.internalEndpoint, 'cos-internal.ap-tokyo.myqcloud.com');
+  // 默认与公网一致：CVM 内会解析到 COS 内网网关（ap-tokyo 没有 cos-internal）
+  assert.equal(config?.internalEndpoint, 'cos.ap-tokyo.myqcloud.com');
 });
 
 // ---------- 适配器 ----------
@@ -81,7 +82,13 @@ function fakeCos() {
       calls.push({ domain, method: 'headObject', params });
       const object = objects.get(String(params.Key));
       if (!object) throw notFound();
-      return { ContentLength: String(object.body.length), ContentType: object.contentType };
+      return {
+        statusCode: 200,
+        headers: {
+          'content-length': String(object.body.length),
+          ...(object.contentType ? { 'content-type': object.contentType } : {}),
+        },
+      };
     },
     async deleteObject(params) {
       calls.push({ domain, method: 'deleteObject', params });
@@ -105,7 +112,9 @@ test('COS 存储：服务端读写走内网域名，预签名走公网域名并�
   const store = new CosMediaStore(CONFIG, fake.factory);
 
   await store.put('med_1', Buffer.from('abc'), 'video/webm');
-  assert.equal(fake.calls[0]?.domain, CONFIG.internalEndpoint);
+  const internalHost = `${CONFIG.bucket}.${CONFIG.internalEndpoint}`;
+  const publicHost = `${CONFIG.bucket}.${CONFIG.publicEndpoint}`;
+  assert.equal(fake.calls[0]?.domain, internalHost);
   assert.equal(fake.calls[0]?.params.ContentType, 'video/webm');
 
   const body = await store.get('med_1');
@@ -116,11 +125,14 @@ test('COS 存储：服务端读写走内网域名，预签名走公网域名并�
 
   const upload = await store.presignPut('med_1', 'video/webm');
   const sign = fake.calls.find((call) => call.method === 'getObjectUrl')!;
-  assert.equal(sign.domain, CONFIG.publicEndpoint);
+  assert.equal(sign.domain, publicHost);
   assert.equal(sign.params.Method, 'PUT');
   assert.equal(sign.params.Expires, 600);
   assert.deepEqual(sign.params.Headers, { 'Content-Type': 'video/webm' });
-  assert.match(upload.url, /^https:\/\/cos\.ap-tokyo\.myqcloud\.com\/med_1\?sign=PUT/);
+  assert.equal(
+    upload.url,
+    `https://${publicHost}/med_1?sign=PUT`,
+  );
   assert.deepEqual(upload.headers, { 'Content-Type': 'video/webm' });
 
   const playUrl = await store.presignGet('med_1');

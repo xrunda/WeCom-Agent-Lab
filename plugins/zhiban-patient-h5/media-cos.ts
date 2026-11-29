@@ -40,7 +40,10 @@ export function readCosConfig(env: NodeJS.ProcessEnv = process.env): CosConfig |
     secretId,
     secretKey,
     publicEndpoint: get('COS_PUBLIC_ENDPOINT') || `cos.${region}.myqcloud.com`,
-    internalEndpoint: get('COS_INTERNAL_ENDPOINT') || `cos-internal.${region}.myqcloud.com`,
+    // 默认也用公网域名：腾讯云 CVM 内访问 COS 公网域名会自动解析到
+    // 169.254.0.47 内网网关，不产生公网流量；`cos-internal.*` 只在部分
+    // 地域存在（ap-tokyo 没有，解析会得到 0.0.0.1），需要时再显式配置。
+    internalEndpoint: get('COS_INTERNAL_ENDPOINT') || `cos.${region}.myqcloud.com`,
   };
 }
 
@@ -99,8 +102,9 @@ export class CosMediaStore implements MediaStore {
 
   constructor(config: CosConfig, factory: CosClientFactory = sdkFactory) {
     this.config = config;
-    this.internal = factory(config.internalEndpoint, config);
-    this.public = factory(config.publicEndpoint, config);
+    // SDK 的 Domain 是完整主机名，不会自动拼存储桶；配置里给的是地域域名
+    this.internal = factory(hostFor(config.bucket, config.internalEndpoint), config);
+    this.public = factory(hostFor(config.bucket, config.publicEndpoint), config);
   }
 
   private base(): Record<string, unknown> {
@@ -132,10 +136,14 @@ export class CosMediaStore implements MediaStore {
   async head(key: string): Promise<MediaObjectInfo | undefined> {
     try {
       const data = await this.internal.headObject({ ...this.base(), Key: key });
-      const length = Number(data.ContentLength ?? 0);
+      // COS 的 HEAD 把长度放在 headers 里（小写），部分封装版本会给 ContentLength
+      const headers = (data.headers ?? {}) as Record<string, unknown>;
+      const rawLength = data.ContentLength ?? headers['content-length'];
+      const length = Number(rawLength ?? 0);
+      const rawType = data.ContentType ?? headers['content-type'];
       return {
         bytes: Number.isFinite(length) ? length : 0,
-        ...(typeof data.ContentType === 'string' ? { contentType: data.ContentType } : {}),
+        ...(typeof rawType === 'string' ? { contentType: rawType } : {}),
       };
     } catch (error) {
       if (isNotFound(error)) return undefined;
@@ -188,4 +196,9 @@ export class CosMediaStore implements MediaStore {
 function clampExpires(seconds: number): number {
   if (!Number.isFinite(seconds)) return DEFAULT_EXPIRES_SECONDS;
   return Math.min(Math.max(Math.round(seconds), MIN_EXPIRES_SECONDS), MAX_EXPIRES_SECONDS);
+}
+
+/** 地域域名 → 存储桶的完整主机名；已经带了桶前缀的不重复拼 */
+function hostFor(bucket: string, endpoint: string): string {
+  return endpoint.startsWith(`${bucket}.`) ? endpoint : `${bucket}.${endpoint}`;
 }
