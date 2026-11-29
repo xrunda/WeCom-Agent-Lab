@@ -37,7 +37,9 @@ describe('RecordSheet', () => {
     render(
       <RecordSheet mode="meal" defaultMealType="lunch" linkedCalendarItemId="cal_1" onClose={vi.fn()} onSaved={onSaved} />,
     );
-    await userEvent.type(screen.getByLabelText(/吃了什么/), '米饭、清蒸鱼');
+    // 默认是媒体优先，文字是次要入口
+    await userEvent.click(screen.getByRole('button', { name: '改用文字记录' }));
+    await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭、清蒸鱼');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('已记录这一餐'));
@@ -53,7 +55,17 @@ describe('RecordSheet', () => {
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
-    expect(screen.getByText(/拍一张、录一段/)).toBeInTheDocument();
+    expect(screen.getByText(/选一个就行/)).toBeInTheDocument();
+    // 默认不展示文字表单，避免一进来就做选择题
+    expect(screen.queryByLabelText(/今天吃了什么/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '改用文字记录' })).toBeInTheDocument();
+  });
+
+  it('什么都没选也没填时，提示先拍/说/写，而不是提交空记录', async () => {
+    render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('先拍一张、说一句，或者写几个字');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('晚间回顾：可以不选任何项直接保存（不预选正常）', async () => {
@@ -90,6 +102,8 @@ describe('RecordSheet', () => {
     );
     const onSaved = vi.fn();
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={onSaved} />);
+    await userEvent.click(screen.getByRole('button', { name: '改用文字记录' }));
+    await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('发生时间不能晚于现在'));
     expect(onSaved).not.toHaveBeenCalled();

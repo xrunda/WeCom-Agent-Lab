@@ -3050,3 +3050,84 @@ dialog:modal {
   font-size: 13px;
   color: var(--primary);
 }
+
+/* 记录面板：媒体优先，三个等宽大按钮 */
+.capture-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.capture-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(30, 60, 40, 0.16);
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.capture-tile:active {
+  transform: scale(0.97);
+}
+
+.capture-tile.is-recording {
+  background: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+}
+
+.capture-tile__emoji {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.audio-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid rgba(30, 60, 40, 0.12);
+}
+
+.audio-card audio {
+  width: 100%;
+}
+
+.audio-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.audio-card > .btn {
+  margin-top: 8px;
+}
+
+.link-toggle {
+  display: block;
+  margin: 12px auto 0;
+  border: none;
+  background: none;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.audio-card__note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
