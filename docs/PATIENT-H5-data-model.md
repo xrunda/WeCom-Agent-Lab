@@ -436,6 +436,7 @@ H5 端记录的统一实体。
 | `durationMs` | number | 是 | 音视频时长，≤ 30 秒；图片无该字段 |
 | `source` | enum | 否 | `h5`（患者上传）/ `wecom`（企微归档） |
 | `status` | enum | 否 | 识别状态机 `pending` / `processing` / `done` / `failed` / `skipped`；音频 / 视频先落 `pending`，由识别 worker 推进 |
+| `uploadedAt` | number | 是 | 媒体真正落到存储的时刻；直传预留后为空，`POST /media/{id}/uploaded` 确认后回填 |
 | `attempts` | number | 否 | 识别尝试次数，重试调度用 |
 | `nextRetryAt` | number | 是 | 下次重试时刻（指数退避） |
 | `errorCode` | string | 是 | 例如 `RECOGNITION_FAILED` |
@@ -445,6 +446,7 @@ H5 端记录的统一实体。
 
 - 读取走 `GET /zhiban/h5/media/{id}`（本人）与控制台媒体接口（团队），`Content-Type` 取元数据里的 MIME，`Cache-Control: private, max-age=300`；**不得**存为公开静态资源。
 - 当前落盘在 `mediaRootDir`；切 OSS 是存储层配置，元数据不变（MM-01 后续）。
+- **存储位置**：图片始终留在本地 `mediaRootDir`（控制台饮食记录按 `meal_logs.mediaPath` 直接读文件）；音频 / 视频在配置了腾讯云 COS 时由浏览器预签名直传，服务端用内网域名读取。对象 key 即 `med_` id。Bucket 私有读，回放走 10 分钟预签名 URL。
 - 识别 worker、转码（webm/opus → ASR 格式、视频抽音轨/关键帧）与重试在后续 PR 接入；本 PR 只保证「收得下、存得住、状态可查」。
 
 ### 3.10 followup_request —— 跟进请求（团队任务）

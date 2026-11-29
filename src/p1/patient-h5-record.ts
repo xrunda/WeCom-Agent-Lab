@@ -105,6 +105,8 @@ export interface MediaRecord {
   sha256: string;
   exifStripped: boolean;
   status: MediaStatus;
+  /** 浏览器直传完成时刻；服务端上传路径在写入时即为完成时刻 */
+  uploadedAt?: number;
   attempts: number;
   nextRetryAt?: number;
   errorCode?: string;
@@ -276,6 +278,27 @@ function localDateOf(at: number, timeZone: string): string {
 }
 
 const MEAL_TYPES: readonly MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+/** 音频 / 视频的公共校验：类型、大小、时长；服务端上传与直传预留共用 */
+function assertAvMedia(media: {
+  kind: MediaKind;
+  bytes: number;
+  durationMs?: number;
+}): void {
+  if (media.kind !== 'audio' && media.kind !== 'video') {
+    throw new RecordError('VALIDATION_FAILED', '图片请走照片上传接口');
+  }
+  if (media.bytes > MEDIA_MAX_AV_BYTES) {
+    throw new RecordError('VALIDATION_FAILED', '音频 / 视频不能超过 50MB');
+  }
+  const duration = media.durationMs;
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+    throw new RecordError('VALIDATION_FAILED', '音频 / 视频需要带上时长');
+  }
+  if (duration > MEDIA_MAX_AV_DURATION_MS) {
+    throw new RecordError('VALIDATION_FAILED', '音频 / 视频最长 30 秒');
+  }
+}
 
 // ---------- 服务 ----------
 
@@ -479,6 +502,7 @@ export class RecordService {
       sha256: input.media.sha256,
       exifStripped: input.media.exifStripped,
       status: 'pending',
+      uploadedAt: now,
       attempts: 0,
       createdAt: now,
       updatedAt: now,
@@ -546,34 +570,63 @@ export class RecordService {
     };
   }): Promise<{ record: PatientRecord; media: MediaRecord }> {
     const record = this.get(input.patientId, input.recordId);
-    const kind = input.media.kind;
-    if (kind !== 'audio' && kind !== 'video') {
-      throw new RecordError('VALIDATION_FAILED', '图片请走照片上传接口');
-    }
-    if (input.media.bytes > MEDIA_MAX_AV_BYTES) {
-      throw new RecordError('VALIDATION_FAILED', '音频 / 视频不能超过 50MB');
-    }
-    const duration = input.media.durationMs;
-    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
-      throw new RecordError('VALIDATION_FAILED', '音频 / 视频需要带上时长');
-    }
-    if (duration > MEDIA_MAX_AV_DURATION_MS) {
-      throw new RecordError('VALIDATION_FAILED', '音频 / 视频最长 30 秒');
-    }
+    assertAvMedia(input.media);
     const now = this.now();
     const media: MediaRecord = {
       id: this.ids('med'),
       tenantId: this.tenantId,
       patientId: input.patientId,
       recordId: record.id,
-      kind,
+      kind: input.media.kind,
       mimeType: input.media.mimeType,
       bytes: input.media.bytes,
-      durationMs: Math.round(duration),
+      durationMs: Math.round(input.media.durationMs!),
       source: input.media.source ?? 'h5',
       sha256: input.media.sha256,
       exifStripped: false,
       // 排队等识别管线（音轨转写 / 关键帧），接口只负责收与存
+      status: 'pending',
+      uploadedAt: now,
+      attempts: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.backend.putMedia(media);
+    record.mediaIds = [...record.mediaIds, media.id];
+    await this.backend.putRecord(record);
+    return { record, media };
+  }
+
+  /**
+   * 预留给浏览器直传（COS）：只落元数据，不写文件、不算 sha。
+   * 直传完成后由 `markMediaUploaded` 确认对象存在再置 uploadedAt。
+   */
+  async reserveMedia(input: {
+    patientId: string;
+    recordId: string;
+    media: {
+      kind: Exclude<MediaKind, 'image'>;
+      mimeType: string;
+      bytes: number;
+      durationMs?: number;
+      source?: MediaSource;
+    };
+  }): Promise<{ record: PatientRecord; media: MediaRecord }> {
+    const record = this.get(input.patientId, input.recordId);
+    assertAvMedia(input.media);
+    const now = this.now();
+    const media: MediaRecord = {
+      id: this.ids('med'),
+      tenantId: this.tenantId,
+      patientId: input.patientId,
+      recordId: record.id,
+      kind: input.media.kind,
+      mimeType: input.media.mimeType,
+      bytes: input.media.bytes,
+      durationMs: Math.round(input.media.durationMs!),
+      source: input.media.source ?? 'h5',
+      sha256: '',
+      exifStripped: false,
       status: 'pending',
       attempts: 0,
       createdAt: now,
@@ -583,6 +636,25 @@ export class RecordService {
     record.mediaIds = [...record.mediaIds, media.id];
     await this.backend.putRecord(record);
     return { record, media };
+  }
+
+  /** 直传完成：校验对象存在，回填真实大小与完成时刻 */
+  async markMediaUploaded(input: {
+    patientId: string;
+    mediaId: string;
+    bytes?: number;
+  }): Promise<MediaRecord> {
+    const media = this.mediaById(input.patientId, input.mediaId);
+    if (!media) throw new RecordError('NOT_FOUND', '媒体不存在');
+    const bytes = input.bytes ?? media.bytes;
+    if (bytes > MEDIA_MAX_AV_BYTES) {
+      throw new RecordError('VALIDATION_FAILED', '音频 / 视频不能超过 50MB');
+    }
+    media.bytes = bytes;
+    media.uploadedAt = this.now();
+    media.updatedAt = this.now();
+    await this.backend.putMedia(media);
+    return media;
   }
 
   /** 某条记录挂的全部媒体（含识别状态），给详情页与重试队列用 */

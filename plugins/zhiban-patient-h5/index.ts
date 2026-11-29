@@ -52,6 +52,7 @@ import type { ManifestoConfig } from './routes/profile.ts';
 import { createPlanRoutes, DomainPlanBackend } from './routes/plan.ts';
 import { createCalendarRoutes } from './routes/calendar.ts';
 import { createRecordRoutes, DomainRecordBackend, FileMediaStore } from './routes/records.ts';
+import { CosMediaStore, readCosConfig } from './media-cos.ts';
 import { createFollowupRoutes } from './routes/followup.ts';
 import { createContentRoutes } from './routes/content.ts';
 import { ContentService, MemoryContentBackend } from '../../src/p1/patient-h5-content.ts';
@@ -486,7 +487,19 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
       followups: adjust,
       ids: idFactory(Date.now),
     });
-    const mediaStore = new FileMediaStore(config.mediaRootDir);
+    // 媒体存储：进程里有 COS 配置就用对象存储（H5 直传 + 内网回读），
+    // 否则落本地磁盘。配置来自 systemd EnvironmentFile，不读文件、不打印密钥。
+    // 照片始终留在本地：控制台饮食记录直接读 meal_logs.mediaPath 的文件。
+    const fileStore = new FileMediaStore(config.mediaRootDir);
+    const cosConfig = readCosConfig();
+    const mediaStore: FileMediaStore | CosMediaStore = cosConfig
+      ? new CosMediaStore(cosConfig)
+      : fileStore;
+    log(
+      cosConfig
+        ? `媒体存储：COS ${cosConfig.bucket} @ ${cosConfig.region}（音视频直传，照片本地）`
+        : `媒体存储：本地 ${config.mediaRootDir}`,
+    );
     const recordBackend =
       recordTable && mediaTable
         ? new DomainRecordBackend(recordTable, mediaTable, idempotencyTable, config.tenantId)
@@ -553,7 +566,7 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
           return log?.mediaPath ?? null;
         },
       },
-      mediaPathOf: (mediaId) => mediaStore.pathOf(mediaId),
+      mediaPathOf: (mediaId) => fileStore.pathOf(mediaId),
     });
 
     const prefsStore = new MemoryReminderPrefsStore();
@@ -655,7 +668,11 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
           ],
         }),
       }),
-      ...createRecordRoutes({ records: recordService, media: mediaStore }),
+      ...createRecordRoutes({
+        records: recordService,
+        media: mediaStore,
+        photoStore: fileStore,
+      }),
       ...createCalendarRoutes({
         calendar: calendarService,
         companionDays: (patientId) => {
