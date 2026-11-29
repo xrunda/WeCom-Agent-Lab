@@ -8,6 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchCalendar, fetchMe, submitItemFeedback, type CalendarItemView, type CalendarView } from '../api.ts';
 import { ASSETS } from '../assets.ts';
 import { AssetSlot } from '../components/AssetSlot.tsx';
+import { fetchRecordDetail } from '../api.ts';
+import type { RecordMediaView } from '../api.ts';
 import { Icon, type IconName } from '../components/Icon.tsx';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import { Sheet } from '../components/Sheet.tsx';
@@ -68,6 +70,9 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
   const [selected, setSelected] = useState<string>(() => localDate());
   const [detail, setDetail] = useState<CalendarItemView | null>(null);
   const [recordItem, setRecordItem] = useState<CalendarItemView | null>(null);
+  /** 已回填完成的事项 → 这餐的媒体（缩略图用） */
+  const [itemMedia, setItemMedia] = useState<Record<string, RecordMediaView[]>>({});
+  const requestedThumbs = useRef<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [patientName, setPatientName] = useState<string | null>(null);
@@ -103,6 +108,23 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
     [days, selected],
   );
   const items = selectedDay?.items ?? [];
+
+
+  // 由记录回填完成的餐：取这餐的媒体做缩略图，不再用设计稿素材顶替
+  useEffect(() => {
+    for (const item of items) {
+      if (item.feedbackKind !== 'record_meal' || item.status !== 'done' || !item.recordId) continue;
+      if (requestedThumbs.current.has(item.id)) continue;
+      requestedThumbs.current.add(item.id);
+      void fetchRecordDetail(item.recordId)
+        .then((detail) => {
+          setItemMedia((prev) => ({ ...prev, [item.id]: detail.media ?? [] }));
+        })
+        .catch(() => {
+          setItemMedia((prev) => ({ ...prev, [item.id]: [] }));
+        });
+    }
+  }, [items]);
 
   const done = items.filter((item) => item.status === 'done').length;
   const total = items.filter((item) => item.status !== 'cancelled').length;
@@ -331,6 +353,11 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
         {items.map((item) => {
           const showRecordButton =
             item.canFeedback && item.feedbackKind === 'record_meal' && item.status === 'pending';
+          const showCheckinButton =
+            item.canFeedback && item.feedbackKind === 'checkin' && item.status === 'pending';
+          const thumb = (itemMedia[item.id] ?? []).find(
+            (media) => media.kind === 'image' || media.kind === 'video',
+          );
           return (
             <li className="timeline__row timeline__row--rich" key={item.id}>
               <span className={`timeline__bubble timeline__bubble--${item.status}`}>
@@ -353,14 +380,42 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
                 )}
               </button>
               {item.feedbackKind === 'record_meal' && item.status === 'done' ? (
-                <AssetSlot
-                  id="D01"
-                  ratio="4 / 3"
-                  radius={8}
-                  src={ASSETS.mealHero}
-                  label="餐食记录缩略图"
-                  className="timeline__thumb"
-                />
+                thumb ? (
+                  thumb.kind === 'image' ? (
+                    <img
+                      className="timeline__thumb timeline__thumb--media"
+                      src={`/zhiban/h5/media/${thumb.id}`}
+                      alt="这餐的照片"
+                    />
+                  ) : (
+                    <video
+                      className="timeline__thumb timeline__thumb--media"
+                      src={`/zhiban/h5/media/${thumb.id}`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-label="这餐的视频"
+                    />
+                  )
+                ) : (
+                  <AssetSlot
+                    id="D01"
+                    ratio="4 / 3"
+                    radius={8}
+                    src={ASSETS.mealHero}
+                    label="餐食记录缩略图"
+                    className="timeline__thumb"
+                  />
+                )
+              ) : showCheckinButton ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-inline timeline__cta"
+                  onClick={() => setDetail(item)}
+                >
+                  打卡
+                  <Icon name="chevron" size={14} />
+                </button>
               ) : showRecordButton ? (
                 <button
                   type="button"

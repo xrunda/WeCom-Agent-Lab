@@ -25,6 +25,8 @@ export interface CalendarItemView {
   feedbackKind: CalendarItemRecord['feedbackKind'];
   overdue: boolean;
   cancelReason: string | null;
+  /** 由记录回填完成的事项带上记录 id，用来取这餐的缩略图 */
+  recordId: string | null;
   canFeedback: boolean;
 }
 
@@ -265,7 +267,7 @@ export class CalendarService {
     if (record.status !== 'pending') return false;
     if (record.feedbackKind === 'none') return false;
     record.status = 'done';
-    record.feedback = { kind: 'record_matched', submittedAt: input.at };
+    record.feedback = { kind: 'record_matched', submittedAt: input.at, recordId: input.recordId };
     await this.backend.putCalendarItem(record);
     return true;
   }
@@ -301,6 +303,8 @@ export class CalendarService {
       // 到期未反馈只是待跟进标记，不等于未执行
       overdue,
       cancelReason: record.cancelReason ?? null,
+      /** 记录回填的事项带上记录 id，页面据此取缩略图 */
+      recordId: record.feedback?.recordId ?? null,
       canFeedback:
         record.status !== 'cancelled' &&
         record.scheduledDate <= today &&

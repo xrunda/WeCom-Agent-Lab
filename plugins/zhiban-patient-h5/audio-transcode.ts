@@ -5,9 +5,14 @@
  * 腾讯云一句话识别只吃 wav / mp3 / m4a / amr 等，WebM 和视频容器必须先抽音轨转码。
  * 统一转成 16k 单声道 WAV：30 秒约 960KB，远低于 3MB 的 Base64 上限。
  *
- * 只在内存里转，不落盘；ffmpeg 缺失时 `available()` 返回 false，worker 不启动。
+ * 输入先落到系统临时目录再交给 ffmpeg：iOS 的 HEVC/MP4 常把 moov 放在文件末尾，
+ * 从管道读时 ffmpeg 无法回跳，抽出来只有 WAV 头（真实踩过），转码会静默变空。
+ * 临时文件用完即删；ffmpeg 缺失时 `available()` 返回 false，worker 不启动。
  */
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { AudioExtractor, ExtractedAudio, TranscriptFormat } from '../../src/p1/media-worker.ts';
 import { WorkerError } from '../../src/p1/media-worker.ts';
@@ -22,6 +27,8 @@ export interface FfmpegExtractorOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
+/** WAV 头约 44 字节；低于这个量级说明根本没抽到音轨 */
+const MIN_WAV_BYTES = 1_024;
 
 /** 直接透传的容器：已经是 ASR 支持的格式，不必转码 */
 const PASSTHROUGH: Record<string, TranscriptFormat> = {
@@ -75,17 +82,44 @@ export class FfmpegAudioExtractor implements AudioExtractor {
       input,
       this.timeoutMs,
     );
-    if (audio.length === 0) {
+    if (audio.length < MIN_WAV_BYTES) {
       throw new WorkerError('EXTRACT_EMPTY', '没有从媒体里抽出音轨');
     }
     return { audio, format: 'wav' };
   }
 }
 
-function runFfmpeg(bin: string, args: string[], input: Buffer, timeoutMs: number): Promise<Buffer> {
+async function runFfmpeg(
+  bin: string,
+  args: string[],
+  input: Buffer,
+  timeoutMs: number,
+): Promise<Buffer> {
+  const needsFiles = args.includes('pipe:0') || args.includes('pipe:1');
+  if (!needsFiles) {
+    await runProcess(bin, args, timeoutMs);
+    return Buffer.alloc(0);
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'zhiban-av-'));
+  try {
+    const inputPath = join(dir, 'input');
+    const outputPath = join(dir, 'output.wav');
+    await writeFile(inputPath, input);
+    const replaced = args.map((arg) => {
+      if (arg === 'pipe:0') return inputPath;
+      if (arg === 'pipe:1') return outputPath;
+      return arg;
+    });
+    await runProcess(bin, replaced, timeoutMs);
+    return await readFile(outputPath);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function runProcess(bin: string, args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
-    const chunks: Buffer[] = [];
+    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     let settled = false;
     const timer = setTimeout(() => {
@@ -96,7 +130,6 @@ function runFfmpeg(bin: string, args: string[], input: Buffer, timeoutMs: number
     }, timeoutMs);
     timer.unref?.();
 
-    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => {
       if (stderr.length < 2_000) stderr += chunk.toString('utf8');
     });
@@ -111,12 +144,10 @@ function runFfmpeg(bin: string, args: string[], input: Buffer, timeoutMs: number
       settled = true;
       clearTimeout(timer);
       if (code === 0) {
-        resolve(Buffer.concat(chunks));
+        resolve();
         return;
       }
       reject(new WorkerError('FFMPEG_FAILED', `ffmpeg 退出码 ${code}：${stderr.slice(0, 200)}`));
     });
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(input);
   });
 }

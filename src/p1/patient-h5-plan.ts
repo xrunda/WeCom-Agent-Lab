@@ -137,6 +137,8 @@ export interface CalendarItemRecord {
     kind: 'patient_confirmed' | 'record_matched' | 'missed' | 'needs_help';
     submittedAt: number;
     reason?: string;
+    /** 记录回填完成时关联的 H5 记录；页面用它取这张餐的缩略图 */
+    recordId?: string;
   };
   createdAt: number;
 }

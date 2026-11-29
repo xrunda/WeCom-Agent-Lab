@@ -114,6 +114,22 @@ test('转写失败：状态 failed、记错误码、30 秒后重试', async () =
   assert.match(h.logs.join('\n'), /转写失败/);
 });
 
+test('输入本身有问题（例如视频没人声）不再重试，避免反复花钱', async () => {
+  const h = harness({
+    transcript: async () => {
+      const error = new Error('audio data empty') as Error & { code: string };
+      error.code = 'ASR_FailedOperation.ErrorRecognize';
+      throw error;
+    },
+  });
+  await h.worker.tick();
+  const final = h.saved[h.saved.length - 1]!;
+  assert.equal(final.status, 'failed');
+  assert.equal(final.errorCode, 'ASR_FailedOperation.ErrorRecognize');
+  assert.equal(final.attempts, MEDIA_MAX_ATTEMPTS);
+  assert.equal(final.nextRetryAt, undefined);
+});
+
 test('第 3 次仍失败：不再排重试；识别为空也算失败', async () => {
   const h = harness({ items: [media({ attempts: 2 })], transcript: '' });
   await h.worker.tick();
@@ -214,7 +230,7 @@ test('音频抽取：已是 ASR 格式直接透传，WebM 视频走 ffmpeg 转 1
       calls.push(args);
       if (args[0] === '-version') return Buffer.from('ffmpeg version');
       assert.equal(input.toString(), 'webm');
-      return Buffer.from('wav');
+      return Buffer.alloc(2_048, 7);
     },
   });
   assert.equal(await extractor.available(), true);

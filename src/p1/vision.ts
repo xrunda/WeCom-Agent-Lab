@@ -309,10 +309,22 @@ export function validateImageClassify(args: unknown): ValidationResult<ImageClas
 }
 
 /** 对外视图：不暴露服务器路径 */
+export interface MealLogMediaView {
+  id: string;
+  kind: 'audio' | 'video' | 'image';
+  mimeType: string;
+  durationMs?: number;
+  /** 可播放地址（H5 音视频走 COS 预签名；本地存储时为空，图片走 photoUrls） */
+  url: string;
+  /** 口述转写（有就展示给顾问，帮助理解这段音视频） */
+  transcript?: string;
+}
+
 export function mealLogView(
   record: MealLogRecord,
   photoUrl?: string,
   photoUrls?: string[],
+  media?: MealLogMediaView[],
 ): Record<string, unknown> {
   const urls = photoUrls ?? (photoUrl ? [photoUrl] : []);
   return {
@@ -325,6 +337,8 @@ export function mealLogView(
     photoUrl: photoUrl ?? null,
     /** 一条记录的全部原图；`photoUrl` 保留为首张，兼容旧前端 */
     photoUrls: urls,
+    /** H5 音视频：控制台「饮食记录」据此回放 */
+    media: media ?? [],
     mealType: record.mealType,
     foods: record.foods,
     notes: record.notes ?? null,
