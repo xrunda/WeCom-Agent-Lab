@@ -6,6 +6,7 @@ import { PatientService } from '../src/p1/patient-service.ts';
 import type { PatientBridge, PatientSessionPort, ReviseAgentDraftInput } from '../src/p1/session-port.ts';
 import { PatientAgentRuntime } from '../src/p1/runtime.ts';
 import type { DraftGuardPort } from '../src/p1/runtime.ts';
+import type { ScriptHintPort } from '../src/p1/script-hints.ts';
 import type {
   AgentCapabilities,
   AgentContentPart,
@@ -98,6 +99,7 @@ export interface FakeEnqueue {
   mediaKinds?: string[];
   citedMemoryIds: string[];
   citedKnowledgeIds: string[];
+  citedScriptIds?: string[];
 }
 
 export class FakeBridge implements PatientBridge {
@@ -185,6 +187,7 @@ export function setupRuntime(
     requireConsentForTurn?: boolean;
     guard?: DraftGuardPort;
     memory?: PatientMemoryPort;
+    scripts?: () => ScriptHintPort | undefined;
     capabilities?: () => AgentCapabilities;
     maxProactivePerHour?: number;
     schedule?: (fn: () => void, delayMs: number) => unknown;
@@ -210,6 +213,7 @@ export function setupRuntime(
     schedule: options.schedule ?? (() => 1),
     cancelSchedule: options.cancelSchedule ?? (() => undefined),
     memory: options.memory,
+    scripts: options.scripts,
     capabilities: options.capabilities,
     maxProactivePerHour: options.maxProactivePerHour,
   });

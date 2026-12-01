@@ -1,8 +1,9 @@
 /**
  * WP-H / #120 话术库控制台接口（docs/P1-api.md §10）。
  *
- * 话术是给顾问查询、复制到企微的机构内容，不参与 Agent 草稿生成，
- * 因此不新建运行时插件：条目直接落在控制台域的 `scripts` 表，
+ * 话术是给顾问查询、复制到企微的机构内容；启用的条目也会被挑选成草稿的语气参考，
+ * 但正文永远不会自动发送，草稿仍由顾问确认后手工发出。
+ * 条目不新建运行时插件：直接落在控制台域的 `scripts` 表，
  * 由 `ConsoleStore` 负责内存镜像与串行落盘。
  */
 import { ConsoleError } from '../../../src/p1/console-error.ts';
@@ -192,6 +193,9 @@ export function registerScriptRoutes(deps: ScriptRouteDeps): void {
         content: textField(body, 'content', SCRIPT_CONTENT_MAX),
         tags: tagsField(body),
         enabled: enabledField(body) ?? true,
+        injections: 0,
+        hits: 0,
+        lastHitAt: null,
         createdAt: at,
         updatedAt: at,
       };

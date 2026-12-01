@@ -432,7 +432,10 @@ export const SANDBOX_GUIDE_STEPS = [
 
 // ---------- 话术库（#120） ----------
 
-/** 顾问可查询、复制到企微的机构内容；不参与 Agent 草稿生成。 */
+/**
+ * 顾问可查询、复制到企微的机构内容；启用的条目也会按本轮话题作为草稿的语气参考。
+ * 正文仍然不会自动发送，草稿始终由顾问确认。
+ */
 export interface ScriptRecord {
   id: string;
   tenantId: string;
@@ -441,6 +444,12 @@ export interface ScriptRecord {
   content: string;
   tags: string[];
   enabled: boolean;
+  /** 被挑进草稿提示词的累计次数（每个 Agent 回合计一次，含改稿回合）；旧数据缺省按 0 处理 */
+  injections: number;
+  /** 草稿通过 citedScriptIds 引用该条目的累计次数；旧数据缺省按 0 处理 */
+  hits: number;
+  /** 最近一次被草稿引用的时间；从未引用为 null */
+  lastHitAt: number | null;
   createdAt: number;
   updatedAt: number;
   deletedAt?: number;

@@ -2723,7 +2723,7 @@ test('风险规则：插件未就绪时返回 502 而不是 500', async () => {
 });
 
 test('话术库：真实 CRUD、校验、软删除与控制台审计', async () => {
-  const { call } = await start();
+  const { ctx, call } = await start();
   const { cookie } = await login(call, 'admin', ADMIN_PASSWORD);
 
   const empty = await call('GET', '/zhiban/api/scripts', { cookie });
@@ -2789,6 +2789,82 @@ test('话术库：真实 CRUD、校验、软删除与控制台审计', async () 
   assert.equal(updatedScript.title, '晚餐与复诊');
   assert.deepEqual(updatedScript.tags, ['复诊']);
   assert.equal(updatedScript.enabled, true);
+
+  // 命中统计：口径同知识库，只数成功的 reply_draft 声明的 citedScriptIds
+  assert.equal((created.json() as { hits: number }).hits, 0, '新建话术命中从 0 开始');
+  assert.equal(
+    (created.json() as { injections: number }).injections,
+    0,
+    '新建话术注入从 0 开始',
+  );
+  assert.equal((created.json() as { lastHitAt: number | null }).lastHitAt, null);
+
+  const secondId = (second.json() as { id: string }).id;
+
+  // 注入统计：script.injected 表示条目进了本轮提示词，与「引用」分开
+  const injectListeners = [...(ctx.listeners.get('script.injected') ?? [])];
+  assert.equal(injectListeners.length, 1, '话术注入只挂一个监听');
+  const fireInjected = injectListeners[0] as unknown as (data: unknown) => void;
+  fireInjected({ scriptIds: [script.id, script.id, secondId, 'scr_404'] });
+  fireInjected({ scriptIds: 'not-an-array' });
+  const afterInject = await call('GET', '/zhiban/api/scripts', { cookie });
+  const injections = new Map(
+    (afterInject.json() as { items: Array<{ id: string; injections: number }> }).items.map(
+      (item) => [item.id, item.injections],
+    ),
+  );
+  assert.equal(injections.get(script.id), 1, '同一轮重复 id 只算一次');
+  assert.equal(injections.get(secondId), 1);
+  assert.equal(injections.has('scr_404'), false, '未知 id 不产生记录');
+  assert.equal(
+    (afterInject.json() as { items: Array<{ id: string; lastHitAt: number | null }> }).items.find(
+      (item) => item.id === script.id,
+    )?.lastHitAt,
+    null,
+    '注入不算引用',
+  );
+
+  const hitListeners = [...(ctx.listeners.get('tools/result') ?? [])];
+  assert.equal(hitListeners.length, 1, '话术命中只挂一个监听');
+  const fireToolResult = hitListeners[0] as unknown as (
+    exec: unknown,
+    result: unknown,
+  ) => void;
+
+  fireToolResult(
+    {
+      name: 'reply_draft',
+      arguments: { citedScriptIds: [script.id, script.id, secondId, 'scr_404'] },
+    },
+    { isError: false },
+  );
+  const afterHit = await call('GET', '/zhiban/api/scripts', { cookie });
+  const hits = new Map(
+    (afterHit.json() as { items: Array<{ id: string; hits: number }> }).items.map((item) => [
+      item.id,
+      item.hits,
+    ]),
+  );
+  assert.equal(hits.get(script.id), 1, '同一轮重复 id 只算一次');
+  assert.equal(hits.get(secondId), 1);
+  assert.equal(hits.has('scr_404'), false, '未知 id 不产生记录');
+  const hitAt = (
+    afterHit.json() as { items: Array<{ id: string; lastHitAt: number | null }> }
+  ).items.find((item) => item.id === script.id)?.lastHitAt;
+  assert.equal(typeof hitAt, 'number', '引用后记录最近引用时间');
+
+  // 失败的工具调用不计命中
+  fireToolResult(
+    { name: 'reply_draft', arguments: { citedScriptIds: [script.id] } },
+    { isError: true },
+  );
+  const afterError = await call('GET', '/zhiban/api/scripts', { cookie });
+  assert.equal(
+    (afterError.json() as { items: Array<{ id: string; hits: number }> }).items.find(
+      (item) => item.id === script.id,
+    )?.hits,
+    1,
+  );
 
   const invalid: Array<[Record<string, unknown>, string]> = [
     [{ category: '' }, '空分类'],

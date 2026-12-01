@@ -20,6 +20,7 @@ import type { PatientService } from './patient-service.ts';
 import type { PatientSessionPort, RuntimeStats } from './session-port.ts';
 import type { PatientBridge } from './session-port.ts';
 import type { DraftReviewInput, DraftReviewOptions, DraftReviewResult } from './guard.ts';
+import { renderScriptHints, selectScriptHints, type ScriptHintPort } from './script-hints.ts';
 import type {
   AgentCapabilities,
   AgentReplyDraftInput,
@@ -182,6 +183,8 @@ export interface PatientAgentRuntimeOptions {
   guard?: DraftGuardPort;
   /** #35：长期记忆注入 */
   memory?: PatientMemoryPort;
+  /** 团队话术参考：控制台插件后加载，懒取；未安装时不注入 */
+  scripts?: () => ScriptHintPort | undefined;
   /** #35 / #36：已安装的能力，决定系统提示词里出现哪些工具约定 */
   capabilities?: () => AgentCapabilities;
   /** #36：同一顾问每小时最多主动草稿数，默认 6 */
@@ -232,6 +235,7 @@ export class PatientAgentRuntime {
   private readonly cancelSchedule: (handle: unknown) => void;
   private readonly guard?: DraftGuardPort;
   private readonly memory?: PatientMemoryPort;
+  private readonly scripts?: () => ScriptHintPort | undefined;
   private readonly capabilities?: () => AgentCapabilities;
   private readonly maxProactivePerHour: number;
   private readonly imageMaxBytes: number;
@@ -278,6 +282,7 @@ export class PatientAgentRuntime {
     this.turnTimeoutMs = options.turnTimeoutMs ?? 15_000;
     this.guard = options.guard;
     this.memory = options.memory;
+    this.scripts = options.scripts;
     this.capabilities = options.capabilities;
     this.maxProactivePerHour = options.maxProactivePerHour ?? 6;
     this.imageMaxBytes = options.imageMaxBytes ?? IMAGE_MAX_BYTES;
@@ -644,6 +649,31 @@ export class PatientAgentRuntime {
     await this.executeTurn(merged);
   }
 
+  /**
+   * 团队话术参考：按本轮消息挑几条，只作语气与结构参考。
+   * 主动回合没有患者输入，改稿回合则沿用上一次的患者原话。
+   */
+  private scriptHintLines(merged: MergedInbound): string[] | undefined {
+    const port = this.scripts?.();
+    if (!port || merged.proactive) return undefined;
+    const text =
+      merged.messages.map((message) => message.text ?? '').join('\n').trim() ||
+      this.lastInboundText.get(merged.patientId) ||
+      '';
+    if (text.trim() === '') return undefined;
+    const picked = selectScriptHints(port.listEnabled(), text);
+    if (picked.length === 0) return undefined;
+    // 只带 id，不带正文：用于控制台区分「检索到」与「模型真的引用」。
+    // 改稿回合沿用上次患者原话，会再注入一次，按每个 Agent 回合计。
+    this.emit('script.injected', {
+      patientId: merged.patientId,
+      groupId: merged.groupId,
+      turnId: merged.id,
+      scriptIds: picked.map((script) => script.id),
+    });
+    return renderScriptHints(picked);
+  }
+
   private async executeTurn(
     merged: MergedInbound,
     revision?: RevisionRequest,
@@ -727,6 +757,8 @@ export class PatientAgentRuntime {
           .listMealLogs(patient.id)
           .sort((a, b) => b.createdAt - a.createdAt),
       }),
+      // 话术只作语气参考：按本轮话题挑少数几条，不相关就不注入
+      scriptLines: this.scriptHintLines(merged),
       imageCount: loadedImages.images.length,
     });
 

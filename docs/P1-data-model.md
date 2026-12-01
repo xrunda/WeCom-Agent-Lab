@@ -701,7 +701,29 @@ Agent 的「办事记录」（患者主页 Tab）。每次工具调用一条。
 `metric`：`bp`（血压，`secondaryValue` 为舒张压）、`glucose`（血糖，`context` 可记空腹 / 餐后 2 小时 / 随机 / 睡前）、`hba1c`、`weight`、`heart_rate`、`uric_acid`、`ldl`。
 `source`：`advisor` / `agent` / `h5`（患者在 H5 口述转写里提到的血糖/血压，由转写 worker 写入）。
 
-### 3.23 B 档示例实体（只在前端 sample 层，不落后端库）
+### 3.23 script（话术库，真实实体）
+
+落在控制台域 `zhiban_console.scripts`，由 `ConsoleStore` 内存镜像 + 串行落盘。
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | string | 否 | `scr_...` |
+| `tenantId` | string | 否 | |
+| `category` | string | 否 | 分类名，≤ 30 字，如「饮食」 |
+| `title` | string | 否 | ≤ 60 字 |
+| `content` | string | 否 | ≤ 2000 字；进草稿时单条截断 300 字 |
+| `tags` | array<string> | 否 | 0–5 个，每个 1–10 字 |
+| `enabled` | boolean | 否 | 停用后顾问查不到，也不进草稿 |
+| `injections` | number | 否 | 被挑进草稿提示词的累计次数（每个 Agent 回合一次，含改稿）；旧数据缺省按 0 读入 |
+| `hits` | number | 否 | 被草稿引用的累计次数；旧数据缺省按 0 读入 |
+| `lastHitAt` | number \| null | 否 | 最近一次被草稿引用的时间；从未引用为 `null` |
+| `createdAt` | number | 否 | |
+| `updatedAt` | number | 否 | 正文修改时间；命中 / 注入累加**不**更新它 |
+| `deletedAt` | number | 是 | 软删除 |
+
+`hits` 与 knowledge 同口径：只看成功的 `reply_draft` 里声明的 `citedScriptIds`。`injections` 来自 Runtime 的 `script.injected` 事件，用于区分「检索到但模型没采纳」与「从未检索到」。
+
+### 3.24 B 档示例实体（只在前端 sample 层，不落后端库）
 
 以下实体的数据只存在于 mock fixtures，接口返回时必须带 `sample: true`。
 

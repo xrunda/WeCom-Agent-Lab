@@ -38,6 +38,15 @@
   font-size: 11px;
 }
 
+.script-stats {
+  margin: 2px 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f5f9fa;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 @media (max-width: 860px) {
   .scripts-grid {
     grid-template-columns: minmax(0, 1fr);

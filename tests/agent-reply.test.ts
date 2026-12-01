@@ -9,7 +9,7 @@ const DRAFT_INPUT = {
   inboundSummary: '问晚饭怎么吃',
   riskLevel: 'low' as const,
   citedMemoryIds: [],
-  citedKnowledgeIds: [],
+  citedKnowledgeIds: [], citedScriptIds: [],
 };
 
 function inbound(roomId = 'wr_g1', text = '今晚吃什么？') {

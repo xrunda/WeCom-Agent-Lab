@@ -24,6 +24,7 @@ import { MemoryPatientStore } from '../../src/p1/patient-store.ts';
 import { PatientService } from '../../src/p1/patient-service.ts';
 import { buildReplyToolDefinitions } from '../../src/p1/reply-tools.ts';
 import { PatientAgentRuntime } from '../../src/p1/runtime.ts';
+import type { ScriptHintPort } from '../../src/p1/script-hints.ts';
 import { MEAL_VISION_SKILL } from '../../src/p1/vision.ts';
 import type { MealLogRecord } from '../../src/p1/vision.ts';
 import type {
@@ -474,6 +475,8 @@ export function apply(ctx: DshPatientContext, rawConfig: unknown): void {
         mergeMaxWaitMs: config.mergeMaxWaitMs,
         turnTimeoutMs: config.turnTimeoutMs,
         memory,
+        // 话术库由控制台插件提供，可能后加载；未安装时草稿不参考话术
+        scripts: () => ctx.get<ScriptHintPort>('zhibanScripts'),
         capabilities,
         maxProactivePerHour: config.maxProactivePerHour,
         sandboxSink: () => ctx.get<SandboxDraftSink>('zhibanSandboxSink'),
