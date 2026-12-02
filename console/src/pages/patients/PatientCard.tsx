@@ -1,5 +1,10 @@
-import { ClockCircleOutlined, HeartOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Avatar, Badge, Card, Space, Tag, Tooltip, Typography } from 'antd';
+import {
+  DatabaseOutlined,
+  HeartOutlined,
+  RobotOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
+import { Avatar, Card, Space, Tag, Tooltip, Typography } from 'antd';
 
 import { daysSince, formatRelative } from '../../utils/format.ts';
 import {
@@ -14,30 +19,67 @@ const { Paragraph, Text } = Typography;
 export interface PatientCardProps {
   patient: Patient;
   term: string;
-  online: boolean;
+  /** 机构配置的 Agent 名称；卡片上先亮身份，再亮患者 */
+  agentName: string;
+  agentAvatar: string | null;
   advisorName: string;
+  /** 顾问是否在线；与 Agent 是否在岗是两件事 */
+  advisorOnline: boolean;
   onOpen: () => void;
 }
 
-export function PatientCard({ patient, term, online, advisorName, onOpen }: PatientCardProps) {
+function agentPresence(patient: Patient): string {
+  if (patient.status === 'archived') return '已归档';
+  if (patient.status === 'paused') return '已暂停';
+  return '在岗';
+}
+
+export function PatientCard({
+  patient,
+  term,
+  agentName,
+  agentAvatar,
+  advisorName,
+  advisorOnline,
+  onOpen,
+}: PatientCardProps) {
   const initial = patient.displayName.slice(0, 1);
+  const presence = agentPresence(patient);
 
   return (
     <Card hoverable className="patient-card" onClick={onOpen}>
       <div className="patient-card-head">
-        <Badge dot color={online ? '#16a34a' : '#cbd5e1'} offset={[-4, 30]}>
-          <Avatar size={48} style={{ background: '#0f766e', fontSize: 18 }}>
+        <div className="patient-avatar-wrap">
+          <Avatar
+            size={48}
+            src={patient.avatar || undefined}
+            style={{ background: '#0f766e', fontSize: 18 }}
+          >
             {initial}
           </Avatar>
-        </Badge>
+          <Tooltip title={`${agentName} ${presence}`}>
+            <span className="agent-avatar-badge" aria-label={`${agentName} ${presence}`}>
+              {agentAvatar ? <img src={agentAvatar} alt={agentName} /> : <RobotOutlined />}
+            </span>
+          </Tooltip>
+        </div>
         <div className="patient-card-title">
-          <Space size={6} align="center">
-            <Text strong style={{ fontSize: 16 }}>
-              {patient.displayName}
+          <Text strong style={{ fontSize: 16 }} ellipsis>
+            {patient.displayName}
+          </Text>
+          <Tooltip title={patient.lastAgentActionSummary ?? undefined}>
+            <Text className="patient-agent-line" ellipsis>
+              <RobotOutlined /> {agentName} · {presence}
+              {patient.lastAgentActionAt
+                ? ` · 最近行动 ${formatRelative(patient.lastAgentActionAt)}`
+                : ''}
             </Text>
-          </Space>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {online ? '专属 Agent 在线' : '专属 Agent 离线'} · 顾问 {advisorName}
+          </Tooltip>
+          <Text type="secondary" className="patient-advisor-line" ellipsis>
+            <span className={advisorOnline ? 'presence-dot online' : 'presence-dot'} />
+            {patient.advisorId
+              ? `顾问 ${advisorName} · ${advisorOnline ? '在线' : '离线'}`
+              : '未分配顾问'}
           </Text>
         </div>
         {patient.consent === 'disagreed' ? (
@@ -73,12 +115,12 @@ export function PatientCard({ patient, term, online, advisorName, onOpen }: Pati
           <span>陪伴 {daysSince(patient.accompaniedSince)} 天</span>
         </div>
         <div>
-          <ThunderboltOutlined />
+          <DatabaseOutlined />
           <span>记忆 {patient.memoryCount} 条</span>
         </div>
         <div>
-          <ClockCircleOutlined />
-          <span>待执行 {patient.pendingPlanCount} 个</span>
+          <ThunderboltOutlined />
+          <span>今日履职 {patient.todayActionCount ?? 0} 次</span>
         </div>
       </div>
 

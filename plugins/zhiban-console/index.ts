@@ -62,10 +62,12 @@ import {
   decodeArchiveMediaId,
   draftPatient,
   patientAdvisorId,
+  patientAgentActivity,
   patientView,
   serviceFlowDetail,
   serviceFlowRow,
   staffFlowRow,
+  startOfZonedDay,
   type DashboardRange,
   type DraftLookups,
 } from '../../src/p1/console-views.ts';
@@ -1689,6 +1691,33 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
     const consolePendingPlans = (patientId: string): number =>
       (careReadApi()?.list(patientId, 'pending') ?? []).length;
 
+    /**
+     * 统一的患者视图：Agent 履职口径跟着卡片走，避免各路由各算一套。
+     * todayStart 由调用方按租户时区算好，保证一次请求里所有卡片同一天。
+     */
+    const consolePatientView = (
+      patient: Patient,
+      lookups: DraftLookups,
+      todayStart: number,
+      drafts: Draft[] = consoleDrafts(),
+    ) =>
+      patientView(patient, {
+        groupIds: lookups.bindings
+          .filter((binding) => binding.patientId === patient.id)
+          .map((binding) => binding.groupId),
+        advisorId: patientAdvisorId(patient, lookups.groups, lookups.bindings),
+        memoryCount: consoleMemoryCount(patient.id),
+        pendingPlanCount: consolePendingPlans(patient.id),
+        activity: patientAgentActivity({
+          patient,
+          tenantId: config.tenantId,
+          drafts: drafts.filter((draft) => draftPatient(draft, lookups)?.id === patient.id),
+          carePlans: (careReadApi()?.list(patient.id) ?? []) as CarePlanRecord[],
+          memories: (memoryReadApi()?.list(patient.id) ?? []) as MemoryRecord[],
+          todayStart,
+        }),
+      });
+
     const requirePatient = (id: string): Patient => {
       const patient = patientReadApi()?.getPatientAdmin?.(id);
       if (!patient) throw new ConsoleError('NOT_FOUND', '患者不存在');
@@ -1985,14 +2014,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
             createdAt: binding.createdAt,
             deletedAt: binding.deletedAt ?? null,
           },
-          patient: patientView(patient, {
-            groupIds: lookups.bindings
-              .filter((item) => item.patientId === patient.id)
-              .map((item) => item.groupId),
-            advisorId: patientAdvisorId(patient, lookups.groups, lookups.bindings),
-            memoryCount: consoleMemoryCount(patient.id),
-            pendingPlanCount: consolePendingPlans(patient.id),
-          }),
+          patient: consolePatientView(
+            patient,
+            lookups,
+            startOfZonedDay(nowMs(), auth.tenant.timezone),
+          ),
         });
       },
       { permission: 'patient.write' },
@@ -2010,17 +2036,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         const consent = rc.query.get('consent');
         const status = rc.query.get('status');
         const demo = rc.query.get('demo');
-        let items = lookups.patients.map((patient) => {
-          const groupIds = lookups.bindings
-            .filter((binding) => binding.patientId === patient.id)
-            .map((binding) => binding.groupId);
-          return patientView(patient, {
-            groupIds,
-            advisorId: patientAdvisorId(patient, lookups.groups, lookups.bindings),
-            memoryCount: consoleMemoryCount(patient.id),
-            pendingPlanCount: consolePendingPlans(patient.id),
-          });
-        });
+        const todayStart = startOfZonedDay(nowMs(), auth.tenant.timezone);
+        const drafts = consoleDrafts();
+        let items = lookups.patients.map((patient) =>
+          consolePatientView(patient, lookups, todayStart, drafts),
+        );
         if (q) {
           items = items.filter(
             (item) =>
@@ -2067,9 +2087,6 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         const patient = requirePatient(rc.params.id!);
         const lookups = consoleLookups();
         const api = patientReadApi();
-        const groupIds = lookups.bindings
-          .filter((binding) => binding.patientId === patient.id)
-          .map((binding) => binding.groupId);
         const advisorId = patientAdvisorId(patient, lookups.groups, lookups.bindings);
         const advisor = advisorId ? lookups.advisors.find((item) => item.id === advisorId) : undefined;
         const groups = (api?.getPatientGroups?.(patient.id)?.groups ?? []).map((group) => ({
@@ -2079,12 +2096,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
           isPrimary: group.isPrimary ?? false,
         }));
         respond(rc, 200, {
-          patient: patientView(patient, {
-            groupIds,
-            advisorId,
-            memoryCount: consoleMemoryCount(patient.id),
-            pendingPlanCount: consolePendingPlans(patient.id),
-          }),
+          patient: consolePatientView(
+            patient,
+            lookups,
+            startOfZonedDay(nowMs(), auth.tenant.timezone),
+          ),
           advisor: advisor
             ? {
                 id: advisor.id,
@@ -2183,14 +2199,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         respond(
           rc,
           200,
-          patientView(updated, {
-            groupIds: lookups.bindings
-              .filter((binding) => binding.patientId === updated.id)
-              .map((binding) => binding.groupId),
-            advisorId: patientAdvisorId(updated, lookups.groups, lookups.bindings),
-            memoryCount: consoleMemoryCount(updated.id),
-            pendingPlanCount: consolePendingPlans(updated.id),
-          }),
+          consolePatientView(
+            updated,
+            lookups,
+            startOfZonedDay(nowMs(), auth.tenant.timezone),
+          ),
         );
       },
       { permission: 'patient.write' },
@@ -2244,14 +2257,11 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         respond(
           rc,
           200,
-          patientView(updated, {
-            groupIds: lookups.bindings
-              .filter((binding) => binding.patientId === updated.id)
-              .map((binding) => binding.groupId),
-            advisorId: patientAdvisorId(updated, lookups.groups, lookups.bindings),
-            memoryCount: consoleMemoryCount(updated.id),
-            pendingPlanCount: consolePendingPlans(updated.id),
-          }),
+          consolePatientView(
+            updated,
+            lookups,
+            startOfZonedDay(nowMs(), auth.tenant.timezone),
+          ),
         );
       },
       { permission: 'patient.write' },

@@ -221,6 +221,12 @@ export interface PatientView {
   lastActiveAt: number | null;
   memoryCount: number;
   pendingPlanCount: number;
+  /** 租户时区今天 00:00 后，这位患者的 Agent 产生的动作数 */
+  todayActionCount: number;
+  /** 这位患者的 Agent 最近一次动作时间（不是患者的上次发言） */
+  lastAgentActionAt: number | null;
+  /** 最近一次动作摘要，供卡片 tooltip 使用 */
+  lastAgentActionSummary: string | null;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -742,6 +748,7 @@ export function patientView(
     advisorId?: string;
     memoryCount: number;
     pendingPlanCount: number;
+    activity?: PatientAgentActivity;
   },
 ): PatientView {
   return {
@@ -769,6 +776,9 @@ export function patientView(
     lastActiveAt: patient.lastActiveAt ?? null,
     memoryCount: opts.memoryCount,
     pendingPlanCount: opts.pendingPlanCount,
+    todayActionCount: opts.activity?.todayActionCount ?? 0,
+    lastAgentActionAt: opts.activity?.lastAgentActionAt ?? null,
+    lastAgentActionSummary: opts.activity?.lastAgentActionSummary ?? null,
     createdAt: patient.createdAt,
     updatedAt: patient.updatedAt,
     deletedAt: patient.deletedAt ?? null,
@@ -1639,4 +1649,38 @@ export function buildPatientActions(input: {
     });
   }
   return actions.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export interface PatientAgentActivity {
+  todayActionCount: number;
+  lastAgentActionAt: number | null;
+  lastAgentActionSummary: string | null;
+}
+
+/**
+ * 卡片上的「Agent 履职」口径：只统计 Agent 自己产生的动作。
+ * 顾问补写的记忆、人工创建的主动计划不算 Agent 履职，否则会高估它的工作。
+ */
+export function patientAgentActivity(input: {
+  patient: Patient;
+  tenantId: string;
+  drafts: Draft[];
+  carePlans: CarePlanRecord[];
+  memories: MemoryRecord[];
+  /** 租户时区当天 00:00 的时间戳 */
+  todayStart: number;
+}): PatientAgentActivity {
+  const actions = buildPatientActions({
+    patient: input.patient,
+    tenantId: input.tenantId,
+    drafts: input.drafts,
+    carePlans: input.carePlans.filter((plan) => plan.source === 'agent'),
+    memories: input.memories.filter((memory) => memory.createdBy === 'agent'),
+  });
+  const latest = actions[0];
+  return {
+    todayActionCount: actions.filter((action) => action.createdAt >= input.todayStart).length,
+    lastAgentActionAt: latest?.createdAt ?? null,
+    lastAgentActionSummary: latest?.summary ?? null,
+  };
 }

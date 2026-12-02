@@ -1,7 +1,8 @@
-import { EditOutlined, FilePdfOutlined } from '@ant-design/icons';
+import { EditOutlined, FilePdfOutlined, RobotOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
+  Avatar,
   Button,
   DatePicker,
   Descriptions,
@@ -181,9 +182,21 @@ export function AgentDrawer({
                 </Tag>
               </Tooltip>
             ) : null}
+            <Avatar
+              size={26}
+              src={session?.tenant.agentAvatar || undefined}
+              icon={<RobotOutlined />}
+              style={{ background: '#0f766e', flex: 'none' }}
+            />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
-              待执行 {patient.pendingPlanCount} 个
+              {session?.tenant.agentName || 'Agent'}{' '}
+              {patient.status === 'serving'
+                ? '在岗'
+                : patient.status === 'paused'
+                  ? '已暂停'
+                  : '已归档'}{' '}
+              · 陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
+              今日履职 {patient.todayActionCount ?? 0} 次
             </Text>
           </Space>
         ) : (
