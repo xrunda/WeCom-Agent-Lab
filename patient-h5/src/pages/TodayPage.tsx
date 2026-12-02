@@ -166,25 +166,25 @@ export function TodayPage({
                   </p>
                   <p className="next-card__purpose">{next.purpose}</p>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-inline next-card__cta"
-                  onClick={() => {
-                    // 从「下一件小事」直接进记录面板，不再跳日历再让患者自己找
-                    setCaptured(null);
-                    if (next.feedbackKind === 'record_review') setSheet('review');
-                    else if (next.feedbackKind === 'record_meal') setSheet('meal');
-                    else onOpenCalendar();
-                  }}
-                >
-                  <Icon name="camera" size={18} />
-                  {next.feedbackKind === 'record_review'
-                    ? '记录感受'
-                    : next.feedbackKind === 'record_meal'
-                      ? '记录这一餐'
-                      : '去打卡'}
-                </button>
               </div>
+              <button
+                type="button"
+                className="btn btn-primary next-card__cta"
+                onClick={() => {
+                  // 从「下一件小事」直接进记录面板，不再跳日历再让患者自己找
+                  setCaptured(null);
+                  if (next.feedbackKind === 'record_review') setSheet('review');
+                  else if (next.feedbackKind === 'record_meal') setSheet('meal');
+                  else onOpenCalendar();
+                }}
+              >
+                <Icon name="camera" size={18} />
+                {next.feedbackKind === 'record_review'
+                  ? '记录感受'
+                  : next.feedbackKind === 'record_meal'
+                    ? '记录这一餐'
+                    : '去打卡'}
+              </button>
             </section>
           ) : (
             <section className="card">

@@ -87,6 +87,9 @@ describe('演示模式', () => {
     expect(screen.getByText('已完成回顾')).toBeInTheDocument();
     expect(screen.queryByText('阶段回顾')).not.toBeInTheDocument();
     expect(screen.getByText('隐私与授权')).toBeInTheDocument();
+    // 团队页已存在，入口不再伪装成「即将开放」
+    expect(screen.getByRole('button', { name: /我的专业团队/ })).toBeEnabled();
+    expect(screen.queryByText('即将开放')).not.toBeInTheDocument();
   });
 
   it('我的 → 查看计划 打开计划页，展示审核人与版本，且无固定 28 天', async () => {

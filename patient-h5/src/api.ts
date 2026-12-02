@@ -119,7 +119,13 @@ export interface MeResponse {
   /** 租户配置的 Agent 名称；缺省时前端用品牌名兜底 */
   agentName?: string | null;
   profile?: { completeness: number; safetyMissing: boolean; conflicts: unknown[] };
-  plan?: { planId: string; version: number; status: string; endDate: string } | null;
+  plan?: {
+    planId: string;
+    version: number;
+    status: string;
+    endDate: string;
+    stageGoal?: string | null;
+  } | null;
 }
 
 export async function fetchMe(): Promise<MeResponse> {

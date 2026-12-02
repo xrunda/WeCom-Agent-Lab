@@ -735,6 +735,16 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
           status,
           profile: profile.status(patientId),
           companionDays: companionDays > 0 ? companionDays : null,
+          // 我的页需要当前计划的本阶段重点；之前固定返回 null，真实模式只能显示占位文案
+          plan: current
+            ? {
+                planId: current.id,
+                version: current.version,
+                status: current.status,
+                endDate: current.endDate,
+                stageGoal: current.stageGoal,
+              }
+            : null,
           ...(agentName ? { agentName } : {}),
         };
       },

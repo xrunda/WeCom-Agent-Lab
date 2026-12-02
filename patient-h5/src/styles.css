@@ -688,11 +688,9 @@ body {
 }
 
 .next-card__cta {
-  flex-shrink: 0;
+  margin-top: 12px;
   min-height: 46px;
-  gap: 8px;
   border-radius: 999px;
-  padding: 0 16px;
 }
 
 /* 区块标题 */

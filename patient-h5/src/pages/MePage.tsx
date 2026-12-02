@@ -42,6 +42,7 @@ interface Props {
   onStartOnboarding: () => void;
   onOpenPlan: () => void;
   onOpenRecords: () => void;
+  onOpenTeam: () => void;
   onOpenPrefs: () => void;
   onOpenConsents: () => void;
   onOpenPrivacy: () => void;
@@ -56,6 +57,7 @@ export function MePage({
   onStartOnboarding,
   onOpenPlan,
   onOpenRecords,
+  onOpenTeam,
   onOpenPrefs,
   onOpenConsents,
   onOpenPrivacy,
@@ -92,7 +94,7 @@ export function MePage({
       onClick: onStartOnboarding,
     },
     { key: 'records', label: '我的健康记录', icon: 'bowl' as IconName, ready: true, onClick: onOpenRecords },
-    { key: 'team', label: '我的专业团队', icon: 'team' as IconName, ready: false, onClick: undefined },
+    { key: 'team', label: '我的专业团队', icon: 'team' as IconName, ready: true, onClick: onOpenTeam },
   ] as const;
 
   return (

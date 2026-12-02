@@ -196,13 +196,20 @@ test('兑换成功下发 Cookie；/me 返回本人身份；登出清除会话', 
   assert.equal(after.status, 401, '登出后会话失效');
 });
 
-test('/me 带出租户配置的 Agent 名称；缺省时返回 null', async () => {
+test('/me 带出租户配置的 Agent 名称与当前计划；缺省时返回 null', async () => {
   const booted = boot({
     composeMe: () => ({
       status: 'plan_active',
       profile: { completeness: 1, safetyMissing: false, conflicts: [] },
       companionDays: 16,
       agentName: '小安',
+      plan: {
+        planId: 'hpl_1',
+        version: 3,
+        status: 'published',
+        endDate: '2026-12-20',
+        stageGoal: '把三餐吃规律，晚餐清淡一点',
+      },
     }),
   });
   const { token } = await redeemAndCookie(booted);
@@ -213,6 +220,7 @@ test('/me 带出租户配置的 Agent 名称；缺省时返回 null', async () =
   assert.equal(me.status, 200);
   assert.equal(me.body.agentName, '小安');
   assert.equal(me.body.companionDays, 16);
+  assert.equal(me.body.plan.stageGoal, '把三餐吃规律，晚餐清淡一点');
 
   const plain = boot();
   const plainCookie = await redeemAndCookie(plain);
@@ -222,6 +230,7 @@ test('/me 带出租户配置的 Agent 名称；缺省时返回 null', async () =
   });
   assert.equal(plainMe.status, 200);
   assert.equal(plainMe.body.agentName, null, '患者域未就绪时不编造 Agent 名称');
+  assert.equal(plainMe.body.plan, null, '未注入计划时不编造计划');
 });
 
 test('验证码错误返回 422；重放已用邀请返回 404', async () => {
