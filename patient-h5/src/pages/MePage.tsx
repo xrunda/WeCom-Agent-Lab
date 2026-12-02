@@ -148,21 +148,18 @@ export function MePage({
       </section>
 
       <section className="me-plan-card">
-        <div className="me-plan-card__body">
+        <div className="me-plan-card__head">
           <h2>我的健康计划</h2>
+          <button type="button" className="link-btn me-plan-card__link" onClick={onOpenPlan}>
+            查看计划 →
+          </button>
+        </div>
+        <div className="me-plan-card__body">
           <span className="me-plan-card__pill">
             {me?.plan?.endDate ? `食养陪伴中 · ${statusText}` : statusText}
           </span>
           <p className="me-plan-card__stage">{planSummary?.stage ?? '计划发布后显示本阶段食养重点'}</p>
         </div>
-
-        <button
-          type="button"
-          className="btn btn-primary btn-inline me-plan-card__cta"
-          onClick={onOpenPlan}
-        >
-          查看计划 →
-        </button>
       </section>
 
       <section className="me-stats">
