@@ -58,6 +58,16 @@ export interface PatientH5HttpOptions {
     profile: { completeness: number; safetyMissing: boolean; conflicts: unknown[] };
     /** 陪伴天数；缺省时 /me 返回 null */
     companionDays?: number | null;
+    /** 租户配置的 Agent 名称；缺省时前端用品牌名兜底 */
+    agentName?: string;
+    /** 当前已发布计划摘要；我的页用来显示本阶段重点 */
+    plan?: {
+      planId: string;
+      version: number;
+      status: string;
+      endDate: string;
+      stageGoal?: string | null;
+    } | null;
   };
 }
 
@@ -444,10 +454,11 @@ export function registerPatientH5Http(
           status: composed.status,
           displayName: view.patient.displayName ?? null,
           profile: composed.profile,
-          plan: null,
+          plan: composed.plan ?? null,
           team: view.patient.advisorId ? { advisorId: view.patient.advisorId } : null,
           reminderEnabled: options.service.consentStatus(view.session.patientId, 'reminder') === 'granted',
           companionDays: composed.companionDays ?? null,
+          agentName: composed.agentName ?? null,
           serverTime: now(),
         });
       } catch (error) {

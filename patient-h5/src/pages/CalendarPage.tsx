@@ -237,14 +237,6 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
         <button type="button" className="cal-month__nav" aria-label="下个月" onClick={() => shiftMonth(1)}>
           ›
         </button>
-        <button
-          type="button"
-          className="cal-month__toggle"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? '收起' : '展开月历'}
-        </button>
       </div>
 
       <section className="term-next" aria-label="下一个节气">
@@ -309,6 +301,18 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
           })}
         </div>
       )}
+
+      <button
+        type="button"
+        className={`cal-expand ${expanded ? 'is-open' : ''}`}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {expanded ? '收起月历' : '展开整月'}
+        <span className="cal-expand__chevron" aria-hidden="true">
+          <Icon name="chevron" size={14} />
+        </span>
+      </button>
 
       <section className="cal-greeting">
         <h2>

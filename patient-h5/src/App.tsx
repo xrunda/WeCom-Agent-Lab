@@ -262,7 +262,7 @@ export function App() {
         <MePage
           me={me}
           fallbackStats={demoStatsFor(me)}
-          planSummary={demoPlanSummaryFor(me)}
+          planSummary={planSummaryFor(me)}
           onLogout={async () => {
             try {
               await logout();
@@ -275,6 +275,7 @@ export function App() {
           onStartOnboarding={() => setStage('onboarding')}
           onOpenPlan={() => setStage('plan')}
           onOpenRecords={() => setStage('records')}
+          onOpenTeam={() => setStage('team')}
           onOpenPrefs={() => setStage('prefs')}
           onOpenConsents={() => setStage('consents')}
           onOpenPrivacy={() => setStage('privacy')}
@@ -346,7 +347,12 @@ function demoStatsFor(me: MeResponse | null): { meals?: number; reviews?: number
   return { meals: 12, reviews: 4 };
 }
 
-function demoPlanSummaryFor(me: MeResponse | null): { name: string; stage: string } | null {
-  if (!isDemoMode() || !me) return null;
-  return { name: '食养陪伴', stage: '第 1 周 · 建立饮食节奏' };
+function planSummaryFor(me: MeResponse | null): { name: string; stage: string } | null {
+  if (!me) return null;
+  if (isDemoMode()) return { name: '食养陪伴', stage: '第 1 周 · 建立饮食节奏' };
+  if (!me.plan) return null;
+  return {
+    name: '食养陪伴',
+    stage: me.plan.stageGoal?.trim() || '点开计划查看本阶段食养重点',
+  };
 }

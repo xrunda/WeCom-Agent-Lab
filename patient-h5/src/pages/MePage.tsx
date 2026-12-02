@@ -9,11 +9,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { fetchMeStats, type MeResponse, type ProfileCenterStats } from '../api.ts';
+import { fetchMeStats, fetchProfile, type MeResponse, type ProfileCenterStats } from '../api.ts';
 import { AssetSlot } from '../components/AssetSlot.tsx';
 import { Icon, type IconName } from '../components/Icon.tsx';
 import { TabHeader } from '../components/TabHeader.tsx';
 import { ASSETS } from '../assets.ts';
+import { agentMemories } from '../utils/agent.ts';
+import type { AgentMemory } from '../utils/agent.ts';
 
 const STATUS_TEXT: Record<string, string> = {
   profile_incomplete: '资料待完善',
@@ -40,6 +42,7 @@ interface Props {
   onStartOnboarding: () => void;
   onOpenPlan: () => void;
   onOpenRecords: () => void;
+  onOpenTeam: () => void;
   onOpenPrefs: () => void;
   onOpenConsents: () => void;
   onOpenPrivacy: () => void;
@@ -54,6 +57,7 @@ export function MePage({
   onStartOnboarding,
   onOpenPlan,
   onOpenRecords,
+  onOpenTeam,
   onOpenPrefs,
   onOpenConsents,
   onOpenPrivacy,
@@ -61,9 +65,13 @@ export function MePage({
 }: Props) {
   // 只在挂载时刷新一次；依赖 onChanged 会因父组件重渲染不断触发
   const [realStats, setRealStats] = useState<ProfileCenterStats | null>(null);
+  const [memories, setMemories] = useState<AgentMemory[]>([]);
 
   useEffect(() => {
     fetchMeStats().then(setRealStats).catch(() => undefined);
+    fetchProfile()
+      .then((profile) => setMemories(agentMemories(profile.items)))
+      .catch(() => undefined);
   }, []);
 
   const onChangedRef = useRef(onChanged);
@@ -75,6 +83,7 @@ export function MePage({
   const statusText = me ? (STATUS_TEXT[me.status] ?? me.status) : '…';
   const profilePending = me?.status === 'profile_incomplete' || me?.status === 'data_pending';
   const companionDays = realStats?.companionDays ?? me?.companionDays ?? null;
+  const agentName = me?.agentName?.trim() || '知伴';
 
   const entries = [
     {
@@ -85,7 +94,7 @@ export function MePage({
       onClick: onStartOnboarding,
     },
     { key: 'records', label: '我的健康记录', icon: 'bowl' as IconName, ready: true, onClick: onOpenRecords },
-    { key: 'team', label: '我的专业团队', icon: 'team' as IconName, ready: false, onClick: undefined },
+    { key: 'team', label: '我的专业团队', icon: 'team' as IconName, ready: true, onClick: onOpenTeam },
   ] as const;
 
   return (
@@ -111,22 +120,46 @@ export function MePage({
         </button>
       </section>
 
+      <section className="me-agent">
+        <div className="me-agent__top">
+          <img className="me-agent__avatar" src={ASSETS.agent} alt={`${agentName} 的形象`} />
+          <div className="me-agent__who">
+            <p className="me-agent__name">{agentName}</p>
+            <p className="me-agent__role">你的专属健康 Agent</p>
+          </div>
+        </div>
+        <p className="me-agent__intro">
+          {memories.length > 0
+            ? '我记得这些，是为了把每天的安排说得更像你：'
+            : '我还没有记住你的习惯。完善档案后，我会把安排说得更像你。'}
+        </p>
+        {memories.length > 0 && (
+          <div className="me-agent__memories">
+            {memories.map((memory) => (
+              <span key={memory.key} className="memory-chip">
+                {memory.chip}
+              </span>
+            ))}
+          </div>
+        )}
+        <button type="button" className="link-btn me-agent__edit" onClick={onStartOnboarding}>
+          {memories.length > 0 ? '修改我记住的 ›' : '去完善档案 ›'}
+        </button>
+      </section>
+
       <section className="me-plan-card">
-        <div className="me-plan-card__body">
+        <div className="me-plan-card__head">
           <h2>我的健康计划</h2>
+          <button type="button" className="link-btn me-plan-card__link" onClick={onOpenPlan}>
+            查看计划 →
+          </button>
+        </div>
+        <div className="me-plan-card__body">
           <span className="me-plan-card__pill">
             {me?.plan?.endDate ? `食养陪伴中 · ${statusText}` : statusText}
           </span>
           <p className="me-plan-card__stage">{planSummary?.stage ?? '计划发布后显示本阶段食养重点'}</p>
         </div>
-
-        <button
-          type="button"
-          className="btn btn-primary btn-inline me-plan-card__cta"
-          onClick={onOpenPlan}
-        >
-          查看计划 →
-        </button>
       </section>
 
       <section className="me-stats">
