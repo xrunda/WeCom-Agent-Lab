@@ -66,7 +66,7 @@ import './service-flow.css';
 
 const { Text, Paragraph } = Typography;
 
-const UNSUPPORTED_KINDS: MediaKind[] = ['voice', 'file', 'video'];
+const UNSUPPORTED_KINDS: MediaKind[] = ['voice', 'file', 'video', 'other'];
 
 /** 已进入发送/核验阶段的草稿才提供证据链导出 */
 const EVIDENCE_STATUSES = new Set([

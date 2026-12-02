@@ -123,16 +123,27 @@ export function H5PlanTab({ patientId, canReview }: Props) {
       {plans.map((plan) => {
         const meta = PLAN_STATUS_LABEL[plan.status];
         return (
-          <div key={plan.id} style={{ border: '1px solid #eee', borderRadius: 10, padding: 16 }}>
-            <Space align="center" style={{ marginBottom: 8 }}>
-              <Tag color={meta.color}>{meta.text}</Tag>
+          <div key={plan.id} className="h5-plan-card">
+            <div className="h5-plan-card-head">
+              <Tag color={meta.color} className="tag-tight">
+                {meta.text}
+              </Tag>
               <Text strong>第 {plan.version} 版</Text>
               <Text type="secondary">
                 {plan.startDate} 至 {plan.endDate}
               </Text>
-            </Space>
+            </div>
 
-            <Descriptions column={1} size="small" bordered>
+            <Descriptions
+              column={1}
+              size="small"
+              bordered
+              className="h5-plan-fields"
+              styles={{
+                label: { whiteSpace: 'nowrap' },
+                content: { lineHeight: 1.75, color: 'var(--zb-ink-2)' },
+              }}
+            >
               <Descriptions.Item label="阶段目标">{plan.stageGoal || '—'}</Descriptions.Item>
               <Descriptions.Item label="食养思路">{plan.foodTherapyRationale || '—'}</Descriptions.Item>
               <Descriptions.Item label="行动">

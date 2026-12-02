@@ -50,3 +50,25 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
+
+/* H5 健康方案：一个版本一张卡 */
+.h5-plan-card {
+  padding: 16px;
+  border: 1px solid var(--zb-line);
+  border-radius: var(--zb-radius);
+  background: var(--zb-surface);
+}
+
+.h5-plan-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* 食养思路这类长文案：标签跟首行顶对齐，不随内容高度垂直居中 */
+.h5-plan-fields .ant-descriptions-item-label,
+.h5-plan-fields .ant-descriptions-item-content {
+  vertical-align: top;
+}

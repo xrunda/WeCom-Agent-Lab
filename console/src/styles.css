@@ -435,10 +435,16 @@ a {
 
 .chronic-metric-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--zb-muted);
   font-size: 12px;
+}
+
+/* 指标名不跟着长说明一起缩；放不下时说明整体换到下一行 */
+.chronic-metric-name {
+  white-space: nowrap;
 }
 
 .chronic-metric-context {
@@ -463,6 +469,26 @@ a {
   margin-top: 4px;
   color: var(--zb-muted-2);
   font-size: 11px;
+}
+
+/* 体征记录表：指标名不跟括号说明抢宽度，说明换到下一行 */
+.chronic-vital-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chronic-vital-name-label {
+  color: var(--zb-ink);
+  white-space: nowrap;
+}
+
+.chronic-vital-name-context {
+  color: var(--zb-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- 文本域字数统计 ---------- */
@@ -513,6 +539,12 @@ a {
 
 .zb-panel .ant-table-tbody > tr.ant-table-row:hover > td {
   background: #f7faf9;
+}
+
+/* ---------- 描述列表 ---------- */
+/* 有边框描述列表在长文本旁会把中文标签压成一字一行，标签不换行 */
+.ant-descriptions-bordered .ant-descriptions-item-label {
+  white-space: nowrap;
 }
 
 /* ---------- 登录页（Dusk） ----------

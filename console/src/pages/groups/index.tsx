@@ -80,7 +80,7 @@ function memberOption(member: PatientGroupMember) {
 /** 「负责顾问」这一栏填的是机构自己的员工，不是客户；给新手一句常驻提示 + 问号补充 */
 function AdvisorLabel() {
   return (
-    <Space size={4}>
+    <Space size={4} wrap>
       <span>负责顾问</span>
       <Text type="secondary" style={{ fontSize: 12, fontWeight: 'normal' }}>
         （群内企微用户）
