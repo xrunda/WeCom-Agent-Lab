@@ -116,6 +116,8 @@ export interface MeResponse {
   serverTime: number;
   /** 陪伴天数（契约 api §4.1）；PH5-10 前真实接口为 null */
   companionDays?: number | null;
+  /** 租户配置的 Agent 名称；缺省时前端用品牌名兜底 */
+  agentName?: string | null;
   profile?: { completeness: number; safetyMissing: boolean; conflicts: unknown[] };
   plan?: { planId: string; version: number; status: string; endDate: string } | null;
 }

@@ -296,6 +296,11 @@ export class PatientAgentRuntime {
     );
   }
 
+  /** 患者端 H5 展示用：当前租户的 Agent 名称 */
+  agentIdentity(): { agentName: string } {
+    return { agentName: this.settings.agentName };
+  }
+
   /**
    * #41 租户设置即时生效：人设字段下一轮回合使用。
    * 已存在的 DSH 会话系统提示词不会重建，插件会额外注入一条设置更新上下文。

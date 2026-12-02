@@ -139,6 +139,8 @@ interface PatientViewLike {
 
 interface PatientApiLike {
   getPatientAdmin?(id: string): PatientViewLike | undefined;
+  /** 租户配置的 Agent 名称；插件未就绪时缺省 */
+  agentIdentity?(): { agentName: string };
 }
 
 /** 暴露给控制台团队端路由的 API（契约 api §12.1/§12.7/§12.8） */
@@ -727,10 +729,13 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
                   : profile.meStatus(patientId, view.patient.status);
         // 陪伴天数以服务开始时间为准；stats 在没有开始时间时给 0，这里转成 null 让前端显示占位
         const companionDays = center.stats(patientId).companionDays;
+        // Agent 名称来自租户配置；患者域未就绪时前端会用品牌名兜底
+        const agentName = ctx.get<PatientApiLike>('zhibanPatient')?.agentIdentity?.().agentName;
         return {
           status,
           profile: profile.status(patientId),
           companionDays: companionDays > 0 ? companionDays : null,
+          ...(agentName ? { agentName } : {}),
         };
       },
     });

@@ -68,7 +68,7 @@ describe('TodayPage（H03 结构）', () => {
       />,
     );
     await waitFor(() => {
-      expect(screen.getByText(/陪伴你的第/)).toBeInTheDocument();
+      expect(screen.getByText(/陪你的第/)).toBeInTheDocument();
     });
     expect(screen.getByText('下一件小事')).toBeInTheDocument();
     expect(screen.getByText('今天的健康节奏')).toBeInTheDocument();

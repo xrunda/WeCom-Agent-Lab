@@ -154,6 +154,8 @@ export interface PatientRuntimeApi {
   /** 员工发言语义复核：关键词命中后判断是否真的违规；不可用时返回 unknown */
   judgeStaffMessage(input: { text: string; ruleNames: string[] }): Promise<StaffVerdict>;
   systemPrompt(): string;
+  /** 患者端 H5 展示用：租户配置的 Agent 名称 */
+  agentIdentity(): { agentName: string };
   /** #41：租户人设修改后立即应用到下一轮 */
   applySettings(patch: { agentName?: string; patientTerm?: string; tone?: string }): void;
   /** #40：体验中心沙盒（真 Agent / 真工具，草稿回控制台） */
@@ -559,6 +561,7 @@ export function apply(ctx: DshPatientContext, rawConfig: unknown): void {
         draftProgress: (roomId) => runtime!.draftProgress(roomId),
         judgeStaffMessage: (input) => staffJudge.judge(input),
         systemPrompt: () => runtime!.systemPrompt(),
+        agentIdentity: () => runtime!.agentIdentity(),
         applySettings: (patch) => {
           runtime!.applySettings(patch);
           const parts: string[] = [];

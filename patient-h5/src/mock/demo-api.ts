@@ -65,6 +65,7 @@ export function demoMe(): Promise<MeResponse> {
     reminderEnabled: true,
     serverTime: Date.now(),
     companionDays: DEMO_COMPANION_DAYS,
+    agentName: '小安',
     profile: { completeness: 1, safetyMissing: false, conflicts: [] },
     plan: {
       planId: DEMO_PLAN.id,

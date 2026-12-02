@@ -29,7 +29,7 @@ describe('演示模式', () => {
       expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(screen.getByText(/陪伴你的第/)).toBeInTheDocument();
+      expect(screen.getByText(/陪你的第/)).toBeInTheDocument();
     });
     expect(screen.getByText('下一件小事')).toBeInTheDocument();
     expect(screen.getByText('今天的健康节奏')).toBeInTheDocument();

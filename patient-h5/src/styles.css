@@ -1191,6 +1191,80 @@ body {
   font-family: var(--serif);
 }
 
+/* 我的页 · Agent 卡：身份 + 陪伴天数 + 它记得的事 */
+.me-agent {
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(45, 90, 74, 0.12);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #f4f8f2 0%, #fbf7ee 100%);
+  box-shadow: var(--shadow);
+}
+
+.me-agent__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.me-agent__avatar {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #f7f2e7;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(45, 90, 74, 0.16);
+}
+
+.me-agent__who {
+  flex: 1;
+  min-width: 0;
+}
+
+.me-agent__name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.me-agent__role {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.me-agent__intro {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
+.me-agent__memories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.memory-chip {
+  display: inline-block;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.me-agent__edit {
+  margin-top: 10px;
+  padding: 0;
+}
+
 .me-plan-card {
   position: relative;
   background: #eef3ea;
@@ -2280,6 +2354,63 @@ dialog:modal {
 
 /* 页头去掉品牌行后收紧上边距 */
 .tab-head { padding-top: calc(16px + env(safe-area-inset-top)); }
+/* ================= 今天页 · Agent 页头 ================= */
+
+.agent-head {
+  padding: calc(16px + env(safe-area-inset-top)) 2px 14px;
+}
+
+.agent-head__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.agent-head__avatar {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #f7f2e7;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(45, 90, 74, 0.16);
+}
+
+.agent-head__who {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-head__name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.agent-head__role {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.agent-head__title {
+  margin: 14px 0 0;
+  font-family: var(--serif);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+  font-size: 30px;
+}
+
+.agent-head__brief {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
 /* ================= 月历、节气与备忘 ================= */
 
 .cal-month {

@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, fetchMe, fetchToday } from '../api.ts';
+import { ApiError, fetchMe, fetchProfile, fetchToday } from '../api.ts';
 import type { CalendarItemView, TodayView } from '../api.ts';
 import { AssetSlot } from '../components/AssetSlot.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -16,7 +16,8 @@ import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import type { InitialMedia } from '../components/RecordSheet.tsx';
 import { mealTypeForTime } from '../utils/meals.ts';
-import { TabHeader } from '../components/TabHeader.tsx';
+import { agentBrief, agentMemories } from '../utils/agent.ts';
+import type { AgentMemory } from '../utils/agent.ts';
 
 const STATUS_TEXT: Record<string, string> = {
   done: '已完成',
@@ -65,13 +66,19 @@ export function TodayPage({
   const [patientName, setPatientName] = useState<string | null>(null);
   /** /today 未返回陪伴天数时（真实接口 PH5-10 前为 null），用 /me 的值兜底 */
   const [fallbackCompanionDays, setFallbackCompanionDays] = useState<number | null>(null);
+  const [agentName, setAgentName] = useState('知伴');
+  const [memories, setMemories] = useState<AgentMemory[]>([]);
 
   useEffect(() => {
     fetchMe()
       .then((me) => {
         setPatientName(me.displayName ?? null);
         setFallbackCompanionDays(me.companionDays ?? null);
+        if (me.agentName) setAgentName(me.agentName);
       })
+      .catch(() => undefined);
+    fetchProfile()
+      .then((profile) => setMemories(agentMemories(profile.items)))
       .catch(() => undefined);
     fetchToday()
       .then(setToday)
@@ -86,13 +93,25 @@ export function TodayPage({
   const greeting = today?.greeting ?? '你好';
   const progress = today?.progress;
   const next = today?.nextItem;
+  const companionDays = today?.companionDays ?? fallbackCompanionDays;
+  const brief = agentBrief({ today, memories });
 
   return (
     <div className="page page-today">
-      <TabHeader
-        title={`${patientName ? `${patientName}，` : ''}${greeting}。`}
-        subtitle="把今天照顾好，健康慢慢来。"
-      />
+      <header className="agent-head">
+        <div className="agent-head__top">
+          <img className="agent-head__avatar" src={ASSETS.agent} alt={`${agentName} 的形象`} />
+          <div className="agent-head__who">
+            <p className="agent-head__name">{agentName}</p>
+            <p className="agent-head__role">你的专属健康 Agent</p>
+          </div>
+        </div>
+        <h1 className="agent-head__title">
+          {patientName ? `${patientName}，` : ''}
+          {greeting}。
+        </h1>
+        <p className="agent-head__brief">{brief}</p>
+      </header>
 
       {error && (
         <div className="notice notice-error" role="alert">
@@ -126,7 +145,7 @@ export function TodayPage({
             />
             <div className="hero-card__body">
               <p className="hero-card__label">
-                陪伴你的第 <b>{today.companionDays ?? fallbackCompanionDays ?? '—'}</b> 天
+                {agentName}陪你的第 <b>{companionDays ?? '—'}</b> 天
               </p>
               <p className="hero-card__title">今日食养</p>
               <p className="hero-card__meta">

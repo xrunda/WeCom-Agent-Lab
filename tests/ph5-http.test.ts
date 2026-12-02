@@ -28,7 +28,11 @@ interface CallResult {
   headers: Record<string, string | number>;
 }
 
-function boot(options: { allowedOrigins?: string[]; cookieSecure?: boolean } = {}) {
+type ComposeMe = NonNullable<Parameters<typeof registerPatientH5Http>[1]['composeMe']>;
+
+function boot(
+  options: { allowedOrigins?: string[]; cookieSecure?: boolean; composeMe?: ComposeMe } = {},
+) {
   const clock = new FakeClock(NOW);
   const backend = new MemoryH5Backend();
   const service = new PatientH5Service({
@@ -54,6 +58,7 @@ function boot(options: { allowedOrigins?: string[]; cookieSecure?: boolean } = {
     service,
     allowedOrigins: options.allowedOrigins ?? [],
     ...(options.cookieSecure !== undefined ? { cookieSecure: options.cookieSecure } : {}),
+    ...(options.composeMe ? { composeMe: options.composeMe } : {}),
     now: () => clock.now(),
   });
   return { clock, backend, service, route: routes[0]! };
@@ -189,6 +194,34 @@ test('兑换成功下发 Cookie；/me 返回本人身份；登出清除会话', 
     headers: { cookie: `${H5_SESSION_COOKIE}=${token}` },
   });
   assert.equal(after.status, 401, '登出后会话失效');
+});
+
+test('/me 带出租户配置的 Agent 名称；缺省时返回 null', async () => {
+  const booted = boot({
+    composeMe: () => ({
+      status: 'plan_active',
+      profile: { completeness: 1, safetyMissing: false, conflicts: [] },
+      companionDays: 16,
+      agentName: '小安',
+    }),
+  });
+  const { token } = await redeemAndCookie(booted);
+  const me = await call(booted.route, {
+    url: '/zhiban/h5/me',
+    headers: { cookie: `${H5_SESSION_COOKIE}=${token}` },
+  });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.agentName, '小安');
+  assert.equal(me.body.companionDays, 16);
+
+  const plain = boot();
+  const plainCookie = await redeemAndCookie(plain);
+  const plainMe = await call(plain.route, {
+    url: '/zhiban/h5/me',
+    headers: { cookie: `${H5_SESSION_COOKIE}=${plainCookie.token}` },
+  });
+  assert.equal(plainMe.status, 200);
+  assert.equal(plainMe.body.agentName, null, '患者域未就绪时不编造 Agent 名称');
 });
 
 test('验证码错误返回 422；重放已用邀请返回 404', async () => {
