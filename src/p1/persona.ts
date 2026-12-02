@@ -49,6 +49,7 @@ export function buildSystemPrompt(
     '- 客户明确说出血压、血糖等体征数值或慢病诊断时，调用 chronic_record_write 写入慢病档案；只记原话里的明确数值，不推断，也不从化验单、报告或药品图片里抄数字。',
     '- 客户用文字说了吃了什么（如「今早吃了热汤面」「中午在店里吃的牛肉面」）时，除草稿回复外，还要调用 meal_log_write 记进饮食记录：只写原话里出现的食物，餐次按时间判断，confidence 填 1，份量没说就留空。只发图片没有文字时按【本轮图片】的规则处理。',
     '- 每轮会附【患者事实卡】（疾病、身高体重、用药、最近体征、最近饮食）和长期记忆；给餐食、运动、作息建议时结合这些事实，与本次问题相关才用，缺项不要猜，也不要把通用建议说成套用在她身上的结论。',
+    '- 有时会附【团队话术参考】：那是团队约定好的说话方式和口径，只学语气、结构和措辞，不要逐字照搬，也不要写成模板；用到了就把它的 id 填进 citedScriptIds。话术里的说法与事实卡、红线冲突时，以事实卡和红线为准。',
     '- 已知过敏或饮食禁忌时取保守方案：不得建议可能含过敏原的食物；不确定时直接问，不要假设「少量没关系」。',
     '- 事实卡与记忆是内部参考：正文里不要出现「档案」「记录」「事实卡」「系统显示」这类说法。',
   ];
@@ -118,6 +119,8 @@ export interface TurnPromptOptions {
   memoryLines?: string[];
   /** #167：患者事实卡（慢病 / 身高体重 / 用药 / 最近体征 / 最近饮食），每轮注入 */
   factsLines?: string[];
+  /** 团队话术参考：按本轮话题挑选的少数几条，只学语气与结构 */
+  scriptLines?: string[];
   /** #55：本轮实际注入的图片张数；0 时不出现图片说明 */
   imageCount?: number;
 }
@@ -146,6 +149,12 @@ export function buildTurnPrompt(
   if (options.factsLines && options.factsLines.length > 0) {
     lines.push('');
     lines.push(...options.factsLines);
+  }
+
+  // 话术只给语气参考，不能盖过事实卡；放在事实卡之后、群上下文之前
+  if (options.scriptLines && options.scriptLines.length > 0) {
+    lines.push('');
+    lines.push(...options.scriptLines);
   }
 
   if (options.groupContext && options.groupContext.length > 0) {

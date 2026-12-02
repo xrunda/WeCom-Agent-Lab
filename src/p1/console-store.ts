@@ -198,7 +198,14 @@ export class ConsoleStore {
     }
     for (const value of options.backend.load('scripts')) {
       const record = value as ScriptRecord;
-      this.scripts.set(record.id, record);
+      // hits / injections / lastHitAt 是后加的字段，旧数据没有，读入时补默认值
+      this.scripts.set(record.id, {
+        ...record,
+        tags: record.tags ?? [],
+        injections: record.injections ?? 0,
+        hits: record.hits ?? 0,
+        lastHitAt: record.lastHitAt ?? null,
+      });
     }
   }
 
@@ -406,6 +413,37 @@ export class ConsoleStore {
   saveScript(record: ScriptRecord): void {
     this.scripts.set(record.id, record);
     this.persist('scripts', record.id, record);
+  }
+
+  /**
+   * 草稿引用后累加命中；未知 / 停用 / 已删除 id 直接忽略。
+   * 不动 updatedAt：那是正文修改时间，命中不该让它看起来刚被编辑过。
+   */
+  recordScriptHits(ids: string[]): number {
+    let changed = 0;
+    const at = this.now();
+    for (const id of new Set(ids)) {
+      const record = this.scripts.get(id);
+      if (!record || record.deletedAt !== undefined || !record.enabled) continue;
+      this.saveScript({ ...record, hits: (record.hits ?? 0) + 1, lastHitAt: at });
+      changed += 1;
+    }
+    return changed;
+  }
+
+  /**
+   * 草稿提示词注入后累加；未知 / 停用 / 已删除 id 直接忽略。
+   * 每个 Agent 回合最多计一次（含改稿回合），与「引用」分开统计。
+   */
+  recordScriptInjections(ids: string[]): number {
+    let changed = 0;
+    for (const id of new Set(ids)) {
+      const record = this.scripts.get(id);
+      if (!record || record.deletedAt !== undefined || !record.enabled) continue;
+      this.saveScript({ ...record, injections: (record.injections ?? 0) + 1 });
+      changed += 1;
+    }
+    return changed;
   }
 
   // ---------- 落盘 ----------

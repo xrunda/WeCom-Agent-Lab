@@ -114,6 +114,12 @@ export interface ScriptTemplate {
   content: string;
   tags: string[];
   enabled: boolean;
+  /** 被挑进草稿提示词的累计次数 */
+  injections?: number;
+  /** 草稿引用该条目的累计次数 */
+  hits?: number;
+  /** 最近一次被草稿引用的时间；从未引用为 null */
+  lastHitAt?: number | null;
   /** 仅 mock 示例数据为 true；真接口不返回该字段 */
   sample?: boolean;
   createdAt?: number;

@@ -20,9 +20,10 @@ import {
   Switch,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAuth } from '../../auth/AuthContext.tsx';
 import { SampleDataTag } from '../../components/SampleDataTag.tsx';
@@ -60,6 +61,8 @@ export default function ScriptsPage() {
   const canWrite = can('tenant.write');
 
   const [items, setItems] = useState<ScriptTemplate[]>([]);
+  /** 不受筛选影响的全量条目，用于顶部汇总 */
+  const [allItems, setAllItems] = useState<ScriptTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [sample, setSample] = useState(isMockMode);
   const [category, setCategory] = useState('all');
@@ -100,9 +103,25 @@ export default function ScriptsPage() {
 
   useEffect(() => {
     listScripts()
-      .then((result) => setCategories([...new Set(result.items.map((item) => item.category))]))
+      .then((result) => {
+        setAllItems(result.items);
+        setCategories([...new Set(result.items.map((item) => item.category))]);
+      })
       .catch(() => setCategories([]));
   }, [reloadToken]);
+
+  const totals = useMemo(() => {
+    return allItems.reduce(
+      (sum, script) => ({
+        enabled: sum.enabled + (script.enabled ? 1 : 0),
+        injections: sum.injections + (script.injections ?? 0),
+        hits: sum.hits + (script.hits ?? 0),
+        neverCited:
+          sum.neverCited + (script.enabled && (script.hits ?? 0) === 0 ? 1 : 0),
+      }),
+      { enabled: 0, injections: 0, hits: 0, neverCited: 0 },
+    );
+  }, [allItems]);
 
   const openCreate = () => {
     setEditing(null);
@@ -194,7 +213,7 @@ export default function ScriptsPage() {
         title: '话术库',
         subTitle: sample
           ? '团队常用表达示例；顾问在企微私聊机器人发「话术 关键词」即可查询。'
-          : '团队常用话术，在后台维护；顾问在企微私聊机器人查询，停用后查不到。',
+          : '团队常用话术，在后台维护；顾问在企微查询，启用的条目也会作为草稿的语气参考。',
         extra: sample ? (
           <SampleDataTag key="sample" />
         ) : canWrite ? (
@@ -236,6 +255,18 @@ export default function ScriptsPage() {
             刷新
           </Button>
         </div>
+
+        {!sample && allItems.length > 0 ? (
+          <div className="script-stats">
+            <Text type="secondary">
+              全部 <Text strong>{allItems.length}</Text> 条 · 启用{' '}
+              <Text strong>{totals.enabled}</Text> · 累计注入{' '}
+              <Text strong>{totals.injections}</Text> 次 · 累计引用{' '}
+              <Text strong>{totals.hits}</Text> 次 · 启用中从未引用{' '}
+              <Text strong>{totals.neverCited}</Text> 条
+            </Text>
+          </div>
+        ) : null}
 
         <Tabs
           activeKey={category}
@@ -322,6 +353,21 @@ export default function ScriptsPage() {
                     </Tag>
                   ))}
                   <span className="zb-toolbar-spacer" />
+                  {script.sample ? null : (
+                    <Tooltip
+                      title={
+                        script.lastHitAt
+                          ? `最近引用：${new Date(script.lastHitAt).toLocaleString('zh-CN', {
+                              hour12: false,
+                            })}`
+                          : '还没有被草稿引用过'
+                      }
+                    >
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        注入 {script.injections ?? 0} · 引用 {script.hits ?? 0}
+                      </Text>
+                    </Tooltip>
+                  )}
                   {canWrite ? (
                     <Space size={6}>
                       <Text type={script.enabled ? undefined : 'secondary'} style={{ fontSize: 12 }}>
@@ -389,7 +435,7 @@ export default function ScriptsPage() {
             label="内容"
             name="content"
             rules={[{ required: true, message: '请填写内容' }]}
-            extra="顾问在企微私聊机器人发「话术 关键词」即可查到；内容不会进入 Agent 草稿，也不会自动发到客户群。"
+            extra="顾问在企微私聊机器人发「话术 关键词」即可查到；启用后也会按本轮话题作为草稿的语气参考，但不会自动发到客户群。"
           >
             <Input.TextArea
               rows={5}

@@ -30,7 +30,7 @@ test('#63 连发 2 条文字 + 1 张图片合并成一轮', async () => {
       inboundSummary: '吃火锅后怎么调整',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 

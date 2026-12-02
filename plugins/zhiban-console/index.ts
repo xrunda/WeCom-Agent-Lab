@@ -519,6 +519,22 @@ function createMediaWriter(config: ConsoleConfig): SandboxMediaWriter {
   };
 }
 
+/** reply_draft 参数里的 citedScriptIds；非数组或含非字符串一律当没有 */
+function citedScriptIdsOf(args: unknown): string[] {
+  if (args === null || typeof args !== 'object') return [];
+  const value = (args as { citedScriptIds?: unknown }).citedScriptIds;
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+}
+
+/** script.injected 事件里的 scriptIds；只接受非空字符串 */
+function injectedScriptIdsOf(data: unknown): string[] {
+  if (data === null || typeof data !== 'object') return [];
+  const value = (data as { scriptIds?: unknown }).scriptIds;
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+}
+
 export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
   const config = parseConsoleConfig(rawConfig);
   const log = (line: string): void => ctx.logger?.info?.(`[zhiban-console] ${line}`);
@@ -1587,7 +1603,7 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
       },
     });
 
-    // #120 话术库：条目落在控制台域，不参与 Agent 草稿生成。
+    // #120 话术库：条目落在控制台域；启用的条目会被挑选成草稿的语气参考。
     registerScriptRoutes({
       router,
       store,
@@ -1604,7 +1620,8 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
       },
     });
 
-    // 顾问在企微 1:1 查话术（「话术 复诊」）：只读、只含启用且未删除的条目
+    // 顾问在企微 1:1 查话术（「话术 复诊」）：只读、只含启用且未删除的条目；
+    // 患者运行时也用它挑选草稿的语气参考。
     ctx.provide('zhibanScripts', {
       listEnabled: (): ScriptRecord[] =>
         store
@@ -3250,6 +3267,36 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         }),
       );
     }
+    // 话术注入：草稿提示词里带进了哪些条目。与「引用」分开统计，
+    // 才能看出「检索到但模型没采纳」和「压根没检索到」两种 0。
+    disposers.push(
+      ctx.on('script.injected', (data) => {
+        const ids = injectedScriptIdsOf(data);
+        if (ids.length === 0) return;
+        try {
+          const changed = store.recordScriptInjections(ids);
+          if (changed > 0) log(`话术注入 +${changed}`);
+        } catch (error) {
+          log(`话术注入统计失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }),
+    );
+    // 话术命中：口径同知识库 hits，只数成功的 reply_draft 里声明的 citedScriptIds
+    disposers.push(
+      ctx.on('tools/result', (...args: unknown[]) => {
+        const exec = args[0] as { name?: unknown; arguments?: unknown } | undefined;
+        const result = args[1] as { isError?: unknown } | undefined;
+        if (!exec || exec.name !== 'reply_draft' || result?.isError === true) return;
+        const ids = citedScriptIdsOf(exec.arguments);
+        if (ids.length === 0) return;
+        try {
+          const changed = store.recordScriptHits(ids);
+          if (changed > 0) log(`话术引用命中 +${changed}`);
+        } catch (error) {
+          log(`话术命中统计失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }),
+    );
 
     const routeDisposer = ctx.webServer.register({
       kind: 'prefix',

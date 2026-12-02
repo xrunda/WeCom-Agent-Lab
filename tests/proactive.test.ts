@@ -8,7 +8,7 @@ const DRAFT = {
   inboundSummary: '主动提醒量血压',
   riskLevel: 'low' as const,
   citedMemoryIds: [],
-  citedKnowledgeIds: [],
+  citedKnowledgeIds: [], citedScriptIds: [],
 };
 
 async function servingHarness(options: { maxProactivePerHour?: number; memory?: boolean } = {}) {
