@@ -69,6 +69,12 @@ export interface Patient {
   lastActiveAt: number | null;
   memoryCount: number;
   pendingPlanCount: number;
+  /** Agent 今日履职次数（mock 按本地今天统计） */
+  todayActionCount?: number;
+  /** Agent 最近一次动作时间；与患者的 lastActiveAt 分开 */
+  lastAgentActionAt?: number | null;
+  /** 最近一次动作摘要 */
+  lastAgentActionSummary?: string | null;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -617,6 +623,22 @@ function recount(state: PatientsState, patientId: string): void {
   ).length;
 }
 
+/** 演示数据里 actions 本身就是 Agent 动作；按本地今天统计今日履职。 */
+function withAgentActivity(patient: Patient, state: PatientsState): Patient {
+  const actions = state.actions
+    .filter((item) => item.patientId === patient.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const latest = actions[0];
+  return {
+    ...patient,
+    todayActionCount: actions.filter((item) => item.createdAt >= today.getTime()).length,
+    lastAgentActionAt: latest?.createdAt ?? null,
+    lastAgentActionSummary: latest?.summary ?? null,
+  };
+}
+
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -647,7 +669,8 @@ export async function listPatients(query: PatientListQuery = {}): Promise<Patien
           item.tags.some((tag) => tag.toLowerCase().includes(keyword))
         : true,
     )
-    .sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
+    .sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))
+    .map((item) => withAgentActivity(item, state));
 
   return {
     items: filtered.slice((page - 1) * pageSize, page * pageSize),
@@ -690,7 +713,7 @@ export async function getPatientDetail(patientId: string): Promise<PatientDetail
     }));
 
   return {
-    patient,
+    patient: withAgentActivity(patient, readState()),
     advisor: advisor
       ? {
           id: advisor.id,

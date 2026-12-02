@@ -21,6 +21,62 @@
   padding-top: 2px;
 }
 
+.patient-avatar-wrap {
+  position: relative;
+  flex: none;
+}
+
+/* 患者头像上的 Agent 徽标：卡片的视觉主语仍然是患者，但 Agent 身份不能被省掉 */
+.agent-avatar-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #f7f2e7;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+}
+
+.agent-avatar-badge img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.patient-agent-line {
+  max-width: 100%;
+  color: #0f766e;
+  font-size: 12px;
+}
+
+.patient-advisor-line {
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.presence-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  vertical-align: middle;
+}
+
+.presence-dot.online {
+  background: #16a34a;
+}
+
 .patient-card-stats {
   display: flex;
   flex-wrap: wrap;

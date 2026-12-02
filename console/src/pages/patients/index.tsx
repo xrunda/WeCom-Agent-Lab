@@ -16,7 +16,7 @@ const { Text } = Typography;
 
 export default function PatientsPage() {
   const term = useTerm();
-  const { can } = useAuth();
+  const { can, tenant } = useAuth();
   const { message } = App.useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlPatientId = searchParams.get('patientId');
@@ -79,7 +79,7 @@ export default function PatientsPage() {
     <PageContainer
       header={{
         title: `${term} Agent`,
-        subTitle: `一人一 Agent：查看${term}的记忆、计划与全部办事记录。`,
+        subTitle: `一人一 Agent：每位${term}都有一位 24 小时在岗的 Agent，记忆、计划与办事记录都在这里。`,
       }}
     >
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -125,8 +125,10 @@ export default function PatientsPage() {
                 <PatientCard
                   patient={patient}
                   term={term}
-                  online={Boolean(advisorById.get(patient.advisorId ?? '')?.online)}
+                  agentName={tenant?.agentName?.trim() || 'Agent'}
+                  agentAvatar={tenant?.agentAvatar ?? null}
                   advisorName={advisorById.get(patient.advisorId ?? '')?.name ?? '未分配'}
+                  advisorOnline={Boolean(advisorById.get(patient.advisorId ?? '')?.online)}
                   onOpen={() => setActiveId(patient.id)}
                 />
               </Col>

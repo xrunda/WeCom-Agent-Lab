@@ -1917,13 +1917,24 @@ test('患者：真实患者列表区分 demo，详情含群与顾问，健康档
   const detail = await call('GET', '/zhiban/api/patients/pat_1', { cookie });
   assert.equal(detail.status, 200);
   const detailBody = detail.json() as {
-    patient: { displayName: string; advisorId: string; memoryCount: number };
+    patient: {
+      displayName: string;
+      advisorId: string;
+      memoryCount: number;
+      todayActionCount: number;
+      lastAgentActionAt: number | null;
+      lastAgentActionSummary: string | null;
+    };
     advisor: { id: string; name: string; online: boolean };
     groups: Array<{ id: string; isPrimary: boolean }>;
   };
   assert.equal(detailBody.patient.displayName, '汪女士');
   assert.equal(detailBody.patient.advisorId, 'adv_1');
   assert.equal(detailBody.patient.memoryCount, 1);
+  // Agent 履职与患者最近互动分开：最新动作是 Agent 写的记忆，不是患者发言
+  assert.equal(typeof detailBody.patient.todayActionCount, 'number');
+  assert.ok((detailBody.patient.lastAgentActionAt ?? 0) > 0);
+  assert.match(detailBody.patient.lastAgentActionSummary ?? '', /记录记忆/);
   assert.equal(detailBody.advisor.name, '李广');
   assert.equal(detailBody.advisor.online, true);
   assert.equal(detailBody.groups[0]!.isPrimary, true);

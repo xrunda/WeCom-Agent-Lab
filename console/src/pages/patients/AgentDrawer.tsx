@@ -1,7 +1,8 @@
-import { EditOutlined, FilePdfOutlined } from '@ant-design/icons';
+import { EditOutlined, FilePdfOutlined, RobotOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
+  Avatar,
   Button,
   DatePicker,
   Descriptions,
@@ -19,6 +20,7 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '../../auth/AuthContext.tsx';
+import agentDefaultAvatar from '../../assets/agent-xiaozhi.png';
 import {
   MOCK_EXPORT_NOTICE,
   exportPatientRecordsPdf,
@@ -181,9 +183,21 @@ export function AgentDrawer({
                 </Tag>
               </Tooltip>
             ) : null}
+            <Avatar
+              size={28}
+              src={session?.tenant.agentAvatar || agentDefaultAvatar}
+              icon={<RobotOutlined />}
+              style={{ background: '#f7f2e7', flex: 'none' }}
+            />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
-              待执行 {patient.pendingPlanCount} 个
+              {session?.tenant.agentName || 'Agent'}{' '}
+              {patient.status === 'serving'
+                ? '在岗'
+                : patient.status === 'paused'
+                  ? '已暂停'
+                  : '已归档'}{' '}
+              · 陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
+              今日履职 {patient.todayActionCount ?? 0} 次
             </Text>
           </Space>
         ) : (

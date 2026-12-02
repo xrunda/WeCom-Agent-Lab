@@ -32,8 +32,10 @@ function patient(overrides: Partial<Patient> = {}): Patient {
 
 const baseProps = {
   term: '患者',
-  online: true,
+  agentName: '知伴',
+  agentAvatar: null,
   advisorName: '顾问甲',
+  advisorOnline: true,
   onOpen: () => undefined,
 };
 
