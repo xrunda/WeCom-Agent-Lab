@@ -29,13 +29,13 @@
 /* 患者头像上的 Agent 徽标：卡片的视觉主语仍然是患者，但 Agent 身份不能被省掉 */
 .agent-avatar-badge {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 22px;
-  height: 22px;
+  right: -5px;
+  bottom: -5px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: #0f766e;
+  background: #f7f2e7;
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -43,7 +43,7 @@
   overflow: hidden;
   font-size: 11px;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
 }
 
 .agent-avatar-badge img {

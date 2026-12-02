@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Card, Space, Tag, Tooltip, Typography } from 'antd';
 
+import agentDefaultAvatar from '../../assets/agent-xiaozhi.png';
 import { daysSince, formatRelative } from '../../utils/format.ts';
 import {
   CONSENT_HINTS,
@@ -45,6 +46,7 @@ export function PatientCard({
 }: PatientCardProps) {
   const initial = patient.displayName.slice(0, 1);
   const presence = agentPresence(patient);
+  const agentAvatarSrc = agentAvatar || agentDefaultAvatar;
 
   return (
     <Card hoverable className="patient-card" onClick={onOpen}>
@@ -59,7 +61,7 @@ export function PatientCard({
           </Avatar>
           <Tooltip title={`${agentName} ${presence}`}>
             <span className="agent-avatar-badge" aria-label={`${agentName} ${presence}`}>
-              {agentAvatar ? <img src={agentAvatar} alt={agentName} /> : <RobotOutlined />}
+              <img src={agentAvatarSrc} alt={agentName} />
             </span>
           </Tooltip>
         </div>

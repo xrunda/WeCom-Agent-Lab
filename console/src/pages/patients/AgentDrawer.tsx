@@ -20,6 +20,7 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '../../auth/AuthContext.tsx';
+import agentDefaultAvatar from '../../assets/agent-xiaozhi.png';
 import {
   MOCK_EXPORT_NOTICE,
   exportPatientRecordsPdf,
@@ -183,10 +184,10 @@ export function AgentDrawer({
               </Tooltip>
             ) : null}
             <Avatar
-              size={26}
-              src={session?.tenant.agentAvatar || undefined}
+              size={28}
+              src={session?.tenant.agentAvatar || agentDefaultAvatar}
               icon={<RobotOutlined />}
-              style={{ background: '#0f766e', flex: 'none' }}
+              style={{ background: '#f7f2e7', flex: 'none' }}
             />
             <Text type="secondary" style={{ fontSize: 12 }}>
               {session?.tenant.agentName || 'Agent'}{' '}
