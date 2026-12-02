@@ -1443,6 +1443,8 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
+  /* 页面里的时间轴圆点等元素带 z-index:1；底栏必须是更高的层级 */
+  z-index: 100;
   display: flex;
   background: rgba(253, 251, 246, 0.96);
   backdrop-filter: blur(12px);
