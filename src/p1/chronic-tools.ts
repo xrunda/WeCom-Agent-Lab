@@ -9,6 +9,7 @@ import type { RegisteredTool } from './reply-tools.ts';
 import {
   CHRONIC_CONDITION_PRESETS,
   CHRONIC_METRIC_KEYS,
+  CHRONIC_RECORD_MEDICATION_LIMIT,
   validateChronicRecord,
   type ChronicRecordInput,
 } from './chronic.ts';
@@ -57,6 +58,24 @@ export const CHRONIC_RECORD_PARAMETERS = {
       type: 'string',
       description: '补充说明，如「自测，未复测」；不要写推测',
     },
+    medications: {
+      type: 'array',
+      maxItems: CHRONIC_RECORD_MEDICATION_LIMIT,
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '药品名称，按客户原话' },
+          dose: { type: 'string', description: '剂量，如「5 mg」；客户没说就不填' },
+          frequency: { type: 'string', description: '频次，如「每日一次」；客户没说就不填' },
+          note: { type: 'string', description: '服用说明，如「早餐后」；不要写推测' },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      description:
+        '客户明确说出的正在服用的药品，一次最多 5 条；同名药品会更新，未提到的药品不会被删除。' +
+        '只记原话，不推断剂量，也不从药品图片抄剂量。',
+    },
   },
   additionalProperties: false,
 } as const;
@@ -65,6 +84,7 @@ export interface ChronicRecordResult {
   savedMeasurements: number;
   savedConditions: number;
   savedNotes: boolean;
+  savedMedications: number;
   sandbox: boolean;
 }
 
@@ -81,9 +101,10 @@ const CHRONIC_RECORD_RESULT_SCHEMA = {
     savedMeasurements: { type: 'number' },
     savedConditions: { type: 'number' },
     savedNotes: { type: 'boolean' },
+    savedMedications: { type: 'number' },
     sandbox: { type: 'boolean' },
   },
-  required: ['savedMeasurements', 'savedConditions', 'savedNotes', 'sandbox'],
+  required: ['savedMeasurements', 'savedConditions', 'savedNotes', 'savedMedications', 'sandbox'],
   additionalProperties: false,
 } as const;
 
@@ -92,9 +113,9 @@ export function buildChronicToolDefinitions(handlers: ChronicToolHandlers): Regi
     {
       name: 'chronic_record_write',
       description:
-        '把客户在对话中明确说出的血压、血糖等体征、慢病诊断或用药情况写入慢病管理档案。' +
-        '只记录客户原话里的明确数值，不做推断；化验单或报告图片里的数字不要通过本工具写入，' +
-        '应建议顾问在控制台核对后录入。客户只是询问、没有提供数值时不要调用。',
+        '把客户在对话中明确说出的血压、血糖等体征、慢病诊断、正在服用的药品或补充说明写入慢病管理档案。' +
+        '只记录客户原话里的明确信息，不做推断；化验单、报告或药品图片里的数字/剂量不要通过本工具写入，' +
+        '应建议顾问在控制台核对后录入。客户只是询问、没有提供明确信息时不要调用。',
       parameters: CHRONIC_RECORD_PARAMETERS,
       output: {
         schema: CHRONIC_RECORD_RESULT_SCHEMA,
@@ -106,6 +127,7 @@ export function buildChronicToolDefinitions(handlers: ChronicToolHandlers): Regi
           const parts: string[] = [];
           if (result.savedMeasurements > 0) parts.push(`${result.savedMeasurements} 条体征`);
           if (result.savedConditions > 0) parts.push(`${result.savedConditions} 个慢病标签`);
+          if (result.savedMedications > 0) parts.push(`${result.savedMedications} 条用药`);
           if (result.savedNotes) parts.push('备注');
           return [
             {

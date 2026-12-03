@@ -1310,21 +1310,29 @@ export class PatientAgentRuntime {
   chronicRecordWrite(
     sessionId: string,
     input: ChronicRecordInput,
-  ): { savedMeasurements: number; savedConditions: number; savedNotes: boolean; sandbox: boolean } {
+  ): {
+    savedMeasurements: number;
+    savedConditions: number;
+    savedNotes: boolean;
+    savedMedications: number;
+    sandbox: boolean;
+  } {
     const turn = this.activeBySession.get(sessionId);
     if (!turn) throw new Error('NO_ACTIVE_TURN');
     if (turn.closed) throw new Error('TURN_CLOSED');
     if (turn.sandbox) {
-      return { savedMeasurements: 0, savedConditions: 0, savedNotes: false, sandbox: true };
+      return {
+        savedMeasurements: 0,
+        savedConditions: 0,
+        savedNotes: false,
+        savedMedications: 0,
+        sandbox: true,
+      };
     }
 
-    const profile: ChronicProfile = this.service.updateChronicProfile(
+    const profile: ChronicProfile = this.service.recordChronicFromConversation(
       turn.patient.id,
-      {
-        ...(input.measurements ? { measurements: input.measurements } : {}),
-        ...(input.conditions !== undefined ? { conditions: input.conditions } : {}),
-        ...(input.notes ? { notes: input.notes } : {}),
-      },
+      input,
       { name: 'Agent', source: 'agent' },
     );
     this.emit('patient.chronic.recorded', {
@@ -1332,6 +1340,7 @@ export class PatientAgentRuntime {
       groupId: turn.group.id,
       measurementCount: input.measurements?.length ?? 0,
       conditionCount: input.conditions?.length ?? 0,
+      medicationCount: input.medications?.length ?? 0,
       totalMeasurements: profile.measurements.length,
       sandbox: false,
     });
@@ -1339,6 +1348,7 @@ export class PatientAgentRuntime {
       savedMeasurements: input.measurements?.length ?? 0,
       savedConditions: input.conditions?.length ?? 0,
       savedNotes: input.notes !== undefined,
+      savedMedications: input.medications?.length ?? 0,
       sandbox: false,
     };
   }

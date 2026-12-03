@@ -13,9 +13,11 @@ import { tailId } from '../c2/redact.ts';
 import {
   applyChronicPatch,
   emptyChronicProfile,
+  upsertMedications,
   type ChronicActor,
   type ChronicProfile,
   type ChronicProfilePatch,
+  type ChronicRecordInput,
 } from './chronic.ts';
 import { MemoryPatientStore } from './patient-store.ts';
 import type {
@@ -453,6 +455,51 @@ export class PatientService {
       nextMeasurementId: () => this.store.nextId('cme'),
     });
     next.tenantId = patient.tenantId;
+    this.store.saveChronicProfile(next);
+    this.audit(
+      actor.name ?? (actor.source === 'agent' ? 'agent' : 'advisor'),
+      'patient.chronic.update',
+      patient.id,
+      `source=${actor.source}`,
+    );
+    return next;
+  }
+
+  /**
+   * 对话提取写入慢病档案：体征/诊断/备注走常规补丁，用药按药名合并。
+   * 未提到的药品原样保留；一次保存、一条审计。
+   */
+  recordChronicFromConversation(
+    patientId: string,
+    input: ChronicRecordInput,
+    actor: ChronicActor,
+  ): ChronicProfile {
+    const patient = this.requirePatient(patientId);
+    const existing =
+      this.store.getChronicProfile(patientId) ??
+      emptyChronicProfile(patientId, patient.tenantId);
+    const now = this.clock.now();
+    const patch: ChronicProfilePatch = {
+      ...(input.measurements && input.measurements.length > 0
+        ? { measurements: input.measurements }
+        : {}),
+      ...(input.conditions !== undefined ? { conditions: input.conditions } : {}),
+      ...(input.notes ? { notes: input.notes } : {}),
+    };
+    const next = applyChronicPatch(existing, patch, {
+      now,
+      actor,
+      nextMeasurementId: () => this.store.nextId('cme'),
+    });
+    if (input.medications && input.medications.length > 0) {
+      next.medications = upsertMedications(existing.medications, input.medications, {
+        now,
+        actor,
+      });
+    }
+    next.tenantId = patient.tenantId;
+    next.updatedAt = now;
+    if (actor.name) next.updatedBy = actor.name;
     this.store.saveChronicProfile(next);
     this.audit(
       actor.name ?? (actor.source === 'agent' ? 'agent' : 'advisor'),

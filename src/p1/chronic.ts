@@ -155,7 +155,12 @@ export interface ChronicRecordInput {
   measurements?: ChronicMeasurementInput[];
   conditions?: string[];
   notes?: string;
+  /** 对话里明确说出的用药；按药名合并，不删除未提到的药品 */
+  medications?: ChronicMedicationInput[];
 }
+
+/** 对话提取一次最多写 5 条药品，避免模型把整张处方抄一遍 */
+export const CHRONIC_RECORD_MEDICATION_LIMIT = 5;
 
 export const CHRONIC_MEASUREMENT_LIMIT = 500;
 export const CHRONIC_CONDITION_LIMIT = 30;
@@ -438,9 +443,25 @@ export function validateChronicRecord(args: unknown, now: number): ValidationRes
     violations.push('notes 必须是字符串');
   }
 
+  let medications: ChronicMedicationInput[] | undefined;
+  if (args.medications !== undefined) {
+    if (!Array.isArray(args.medications)) {
+      violations.push('medications 必须是数组');
+    } else if (args.medications.length > CHRONIC_RECORD_MEDICATION_LIMIT) {
+      violations.push(`medications 一次最多 ${CHRONIC_RECORD_MEDICATION_LIMIT} 条`);
+    } else {
+      medications = validateMedicationsInput(args.medications, violations);
+    }
+  }
+
   if (violations.length > 0) return { ok: false, violations };
-  if (measurements.length === 0 && conditions === undefined && notes === undefined) {
-    return { ok: false, violations: ['至少提供一条体征、慢病标签或备注'] };
+  if (
+    measurements.length === 0 &&
+    conditions === undefined &&
+    notes === undefined &&
+    (medications?.length ?? 0) === 0
+  ) {
+    return { ok: false, violations: ['至少提供一条体征、慢病标签、用药或备注'] };
   }
   return {
     ok: true,
@@ -448,8 +469,45 @@ export function validateChronicRecord(args: unknown, now: number): ValidationRes
       ...(measurements.length > 0 ? { measurements } : {}),
       ...(conditions !== undefined ? { conditions } : {}),
       ...(notes ? { notes } : {}),
+      ...(medications && medications.length > 0 ? { medications } : {}),
     },
   };
+}
+
+/** 按药名（去空白、忽略大小写）合并用药；未提到的药品原样保留，不被覆盖 */
+export function upsertMedications(
+  existing: ChronicMedication[],
+  inputs: ChronicMedicationInput[],
+  options: { now: number; actor: ChronicActor },
+): ChronicMedication[] {
+  const { now, actor } = options;
+  const normalize = (name: string): string => name.trim().replace(/\s+/g, '').toLowerCase();
+  const next: ChronicMedication[] = existing.map((item) => ({ ...item }));
+  for (const input of inputs) {
+    const key = normalize(input.name);
+    const index = next.findIndex((item) => normalize(item.name) === key);
+    const stamped = {
+      ...(actor.name ? { updatedBy: actor.name } : {}),
+      source: actor.source,
+      updatedAt: now,
+    };
+    if (index >= 0) {
+      const current = next[index]!;
+      next[index] = {
+        ...current,
+        name: input.name,
+        ...(input.dose !== undefined ? { dose: input.dose } : {}),
+        ...(input.frequency !== undefined ? { frequency: input.frequency } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...stamped,
+      };
+    } else {
+      next.push({ ...input, ...stamped });
+    }
+  }
+  return next.length > CHRONIC_MEDICATION_LIMIT
+    ? next.slice(next.length - CHRONIC_MEDICATION_LIMIT)
+    : next;
 }
 
 export interface ApplyChronicPatchOptions {
