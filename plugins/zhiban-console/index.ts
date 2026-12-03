@@ -4,6 +4,7 @@
  * 所有接口挂在 `/zhiban/api` 前缀下，由本插件自建认证、鉴权、限流与来源校验。
  * 契约以 docs/P1-api.md 为准；服务实现可离线单测（src/p1/console-*、sandbox）。
  */
+import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -1736,10 +1737,14 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
     const archiveMediaFile = (mediaId: string): string | undefined => {
       const path = decodeArchiveMediaId(mediaId);
       if (!path) return undefined;
-      const known = consoleDrafts().some(
-        (draft) =>
-          (draft.mediaIds ?? []).some((item) => item === path) || draft.videoPath === path,
-      );
+      const known = consoleDrafts().some((draft) => {
+        if ((draft.mediaIds ?? []).some((item) => item === path)) return true;
+        if (draft.videoPath === path) return true;
+        // 历史草稿没存 videoPath：关键帧 <msgid>-f1.jpg 反推出的 <msgid>.mp4 也放行
+        return (draft.mediaIds ?? []).some(
+          (item) => item.replace(/-f\d+\.(jpe?g|png)$/i, '.mp4') === path,
+        );
+      });
       return known ? path : undefined;
     };
 
@@ -2940,19 +2945,40 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         const actor = tenantActor(rc);
         const archivePath = archiveMediaFile(rc.params.mediaId!);
         if (archivePath) {
-          let data: Buffer;
-          try {
-            data = await readFile(archivePath);
-          } catch {
-            throw new ConsoleError('NOT_FOUND', '媒体文件不存在');
-          }
-          rc.res.writeHead(200, {
+          const info = await stat(archivePath).catch(() => null);
+          if (!info?.isFile()) throw new ConsoleError('NOT_FOUND', '媒体文件不存在');
+          const headers: Record<string, string | number> = {
             'content-type': mediaContentType(archivePath),
-            'content-length': data.length,
             'cache-control': 'private, max-age=300',
             'x-request-id': rc.requestId,
+            'accept-ranges': 'bytes',
+          };
+          // 视频播放器会先要一段字节：支持 Range，避免整文件读进内存、也便于拖动
+          const rawRange = rc.req.headers.range;
+          const range = typeof rawRange === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(rawRange) : null;
+          let start = 0;
+          let end = info.size - 1;
+          if (range) {
+            start = range[1] ? Number(range[1]) : 0;
+            end = range[2] ? Math.min(Number(range[2]), info.size - 1) : info.size - 1;
+            if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= info.size) {
+              rc.res.writeHead(416, { ...headers, 'content-range': `bytes */${info.size}` });
+              rc.res.end();
+              return;
+            }
+          }
+          const partial = range !== null;
+          rc.res.writeHead(partial ? 206 : 200, {
+            ...headers,
+            'content-length': end - start + 1,
+            ...(partial ? { 'content-range': `bytes ${start}-${end}/${info.size}` } : {}),
           });
-          rc.res.end(data);
+          await new Promise<void>((resolve, reject) => {
+            const stream = createReadStream(archivePath, { start, end });
+            stream.on('error', reject);
+            stream.on('end', resolve);
+            stream.pipe(rc.res as unknown as NodeJS.WritableStream);
+          });
           return;
         }
         const media = sandbox.media(actor.account.id, rc.params.mediaId!);
