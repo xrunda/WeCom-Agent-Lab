@@ -860,15 +860,10 @@ export class WecomRuntime {
   /** 顾问在单聊里回复客户：把该客户的单聊草稿标记为已发送 */
   private acknowledgeDmByStaffReply(customerId: string, msgtime: number, from: string): void {
     if (!customerId) return;
-    const advisor = this.store.getAdvisor(this.config.advisorId);
-    if (!advisor) return;
-    if (from !== advisor.id && from !== advisor.chatId) return;
-
     const drafts = this.store
       .listDrafts()
       .filter(
         (draft) =>
-          draft.advisorId === advisor.id &&
           draft.channel === 'dm' &&
           draft.dmCustomerId === customerId &&
           draft.status === 'PUSHED' &&
@@ -877,6 +872,9 @@ export class WecomRuntime {
       .sort((a, b) => (a.pushedAt ?? a.createdAt) - (b.pushedAt ?? b.createdAt));
 
     for (const draft of drafts) {
+      const advisor = this.store.getAdvisor(draft.advisorId);
+      if (!advisor) continue;
+      if (from !== advisor.id && from !== advisor.chatId) continue;
       try {
         const acked = this.service.acknowledge(draft.id, 'sent', draft.version ?? 1, 'archive');
         this.promises?.ingestDraft(acked);
