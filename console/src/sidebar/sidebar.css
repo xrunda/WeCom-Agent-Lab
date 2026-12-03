@@ -21,7 +21,7 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC',
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC',
     'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -67,7 +67,7 @@ body {
   background: var(--surface);
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
@@ -118,7 +118,7 @@ body {
 
 .top h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 600;
   line-height: 1.35;
   word-break: break-all;
@@ -134,7 +134,7 @@ body {
 
 .card h2 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -152,7 +152,7 @@ body {
 }
 
 .badge {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--warn);
   background: #fdf3e7;
   border-radius: 999px;
@@ -163,19 +163,19 @@ body {
 .ok {
   margin: 0 0 4px;
   color: var(--accent);
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .name {
   margin: 0 0 6px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .sub {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .tags {
@@ -185,7 +185,7 @@ body {
   margin: 6px 0;
 }
 .tag {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--accent);
   background: var(--accent-soft);
   border-radius: 6px;
@@ -195,7 +195,7 @@ body {
 .hint {
   margin: 14px 4px 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -206,14 +206,14 @@ body {
 
 .state h1 {
   margin: 0 0 10px;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
 }
 
 .state p {
   margin: 0 0 20px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .retry {
@@ -222,7 +222,7 @@ body {
   background: var(--surface);
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   border-radius: 8px;
   padding: 8px 18px;
   min-height: 40px;
@@ -279,7 +279,7 @@ body {
 /* —— #148 卡片内容 —— */
 .meta {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -326,7 +326,7 @@ body {
 }
 
 .who {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -335,7 +335,7 @@ body {
 
 .wait {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -353,9 +353,9 @@ body {
 }
 
 .excerpt {
-  margin: 6px 0 8px;
-  font-size: 13px;
-  line-height: 1.5;
+  margin: 6px 0 10px;
+  font-size: 15px;
+  line-height: 1.6;
   color: var(--text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -379,7 +379,7 @@ body {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -404,13 +404,13 @@ body {
 
 .copy-hint {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: #b45309;
 }
 
 .note {
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -422,8 +422,8 @@ body {
 
 .closed summary {
   min-height: 32px;
-  line-height: 32px;
-  font-size: 12px;
+  line-height: 36px;
+  font-size: 13px;
   color: var(--muted);
   cursor: pointer;
 }
@@ -439,12 +439,12 @@ body {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .pill {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
   background: var(--accent-soft);
   border-radius: 999px;
@@ -458,7 +458,7 @@ body {
 
 .facts {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -471,7 +471,7 @@ body {
 
 .section-title {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
 }
@@ -486,7 +486,7 @@ body {
   display: flex;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -511,7 +511,7 @@ body {
 .field-empty {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .field-empty a {
@@ -527,20 +527,20 @@ body {
 
 .chronic-head h3 {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
 }
 
 .chronic-updated {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .chronic-conditions {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text);
 }
 
@@ -558,7 +558,7 @@ body {
   grid-template-columns: 5.5em minmax(0, 1fr);
   gap: 0 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text);
 }
 
@@ -596,13 +596,13 @@ body {
   margin-left: 2px;
   font-style: normal;
   font-weight: 400;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .metric-context,
 .metric-src {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -613,14 +613,14 @@ body {
 
 .metric-date {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .chronic-meds {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text);
 }
@@ -632,7 +632,7 @@ body {
 
 .console {
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .console a {
@@ -650,7 +650,7 @@ body {
   border-radius: 10px;
   background: #fdf3e7;
   color: #92400e;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .link {
@@ -661,7 +661,7 @@ body {
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -693,14 +693,14 @@ body {
 }
 
 .draft-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent);
 }
 
 .draft-time {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -722,8 +722,8 @@ body {
 
 .draft-body {
   margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.6;
   color: var(--text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -735,19 +735,19 @@ body {
 
 .draft-rules {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .draft-verify {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .draft-confirm {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: #b91c1c;
 }
 
