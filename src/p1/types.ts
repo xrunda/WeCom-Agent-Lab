@@ -151,6 +151,8 @@ export interface InboundMessage {
   framePaths?: string[];
   /** 视频原件路径（存证），用于饮食记录标注来源是视频 */
   videoPath?: string;
+  /** 消息来源：群聊 / 顾问与客户的单聊（单聊统一挂到患者的主服务群上处理） */
+  channel?: 'group' | 'dm';
 }
 
 export interface Speaker {

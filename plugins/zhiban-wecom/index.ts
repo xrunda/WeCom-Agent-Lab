@@ -384,6 +384,8 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
         inboundMessageIds: input.inboundMessageIds,
         mediaIds: input.mediaIds,
         videoPath: input.videoPath,
+        channel: input.channel,
+        dmCustomerId: input.dmCustomerId,
         mediaKinds: input.mediaKinds,
         inboundSummary: input.inboundSummary,
         body: input.body,
@@ -752,6 +754,10 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
     routeInbound(message: PatientInboundMessage): { handled: boolean; decision: RouteDecision };
     handleDraftVerified(draftId: string, outcome: VerifyOutcome): Promise<void>;
     handleAdvisorText(advisorUserId: string, text: string): Promise<boolean>;
+    /** 单聊入口：按外部成员找患者的主服务群；旧版本患者域可能没有该方法 */
+    patientGroupByExternal?(externalUserId: string):
+      | { patientId: string; groupId: string; roomId: string; displayName: string }
+      | undefined;
     /** #159：服务状态是存档白名单的源头；旧版本患者域可能没有该方法 */
     listGroups?(): Array<{ roomId: string; status?: string }>;
   } | undefined => ctx.get('zhibanPatient');
@@ -767,6 +773,8 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
     },
     handleAdvisorText: async (advisorUserId, text) =>
       (await patientApi()?.handleAdvisorText(advisorUserId, text)) ?? false,
+    patientGroupByExternal: (externalUserId) =>
+      patientApi()?.patientGroupByExternal?.(externalUserId),
   };
 
   ctx.effect(async () => {

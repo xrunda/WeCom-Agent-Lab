@@ -55,6 +55,9 @@ export interface EnqueueDraftInput {
   mediaIds?: string[];
   /** MM-03：视频原件路径，详情页播放原视频 */
   videoPath?: string;
+  /** 单聊触发的草稿：channel=dm 时带 dmCustomerId，核验回读单聊 */
+  channel?: 'group' | 'dm';
+  dmCustomerId?: string;
   /** #55：图片类型（meal / report / medicine / other / image） */
   mediaKinds?: string[];
   inboundSummary: string;
@@ -198,6 +201,9 @@ export class C2Service {
       inboundMessageIds: input.inboundMessageIds ?? [input.inboundMessageId],
       mediaIds: input.mediaIds ?? [],
       ...(input.videoPath ? { videoPath: input.videoPath } : {}),
+      ...(input.channel === 'dm'
+        ? { channel: 'dm' as const, ...(input.dmCustomerId ? { dmCustomerId: input.dmCustomerId } : {}) }
+        : {}),
       ...(input.mediaKinds && input.mediaKinds.length > 0
         ? { mediaKinds: [...input.mediaKinds] }
         : {}),

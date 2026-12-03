@@ -17,6 +17,7 @@ import type { PromiseService } from '../../src/c2/promise-service.ts';
 import type { PatrolService } from './patrol-service.ts';
 import type { WeComArchiveAdapter } from '../../src/c2/adapters/wecom-archive.ts';
 import { isExternalCustomerId } from '../../src/c2/adapters/wecom-archive.ts';
+import type { ArchivedDmMessage } from '../../src/c2/adapters/wecom-archive.ts';
 import { dmConvKey, groupConvKey } from '../../src/p1/sidebar.ts';
 import type { SidebarSink } from '../../src/p1/sidebar.ts';
 import type {
@@ -73,6 +74,10 @@ export interface PatientSink {
     }>,
   ): void;
   routeInbound(message: PatientInboundMessage): { handled: boolean; decision: RouteDecision };
+  /** 单聊入口：按外部成员找患者的主服务群；找不到或群未在服务时返回 undefined */
+  patientGroupByExternal?(externalUserId: string):
+    | { patientId: string; groupId: string; roomId: string; displayName: string }
+    | undefined;
   handleDraftVerified(draftId: string, outcome: VerifyOutcome): Promise<void>;
   handleAdvisorText(advisorUserId: string, text: string): Promise<boolean>;
 }
@@ -197,6 +202,8 @@ export class WecomRuntime {
    * 第一次同步按 sidebarBackfillHours 回看补建；之后每轮只扫增量。
    */
   private sidebarSyncedAt?: number;
+  /** 单聊已路由进患者回合的消息时间水位；避免每轮 24h 回看重复起回合 */
+  private dmRoutedAt?: number;
   /**
    * #226：长连接断开期间为 true，避免每次重连失败都重复发告警；
    * botAlertId 是这次断线告警在控制台里的 id，恢复后据此自动关闭。
@@ -499,6 +506,9 @@ export class WecomRuntime {
             text: record.text,
             at: record.msgtime,
           });
+          if (fromStaff) {
+            this.acknowledgeDmByStaffReply(externalId, record.msgtime, record.from);
+          }
         }
         observed += 1;
       } catch (error) {
@@ -554,10 +564,69 @@ export class WecomRuntime {
               `${error instanceof Error ? error.message : 'UNKNOWN'}`,
           );
         }
+        if (!fromStaff) this.routeDmToPatient(message);
+        else this.acknowledgeDmByStaffReply(externalId, message.msgtime, message.from);
       }
     } catch (error) {
       this.log(`单聊索引拉取失败：${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  /**
+   * 单聊 → 患者回合。
+   *
+   * 找到该外部客户的主服务群后，把单聊消息按「群消息」投给患者域（消息带
+   * channel=dm），合并窗口、Agent 回合、饮食/体征/记忆工具都复用群链路；
+   * 草稿仍挂在主服务群下，但会标记 channel=dm、核验回读单聊。
+   * 找不到患者或群未在服务时只进待回复，不起回合。
+   */
+  private routeDmToPatient(message: ArchivedDmMessage): void {
+    const sink = this.patient;
+    if (!sink?.patientGroupByExternal) return;
+    if (this.dmRoutedAt === undefined) {
+      // 首次运行只接启动前 30 秒内的单聊，避免重启后把 24h 历史重新起一遍回合
+      this.dmRoutedAt = this.clock.now() - 30_000;
+    }
+    if (message.msgtime <= this.dmRoutedAt) return;
+
+    const target = sink.patientGroupByExternal(message.from);
+    if (!target) {
+      this.dmRoutedAt = Math.max(this.dmRoutedAt, message.msgtime);
+      return;
+    }
+    const hasContent =
+      (message.text ?? '').trim() !== '' ||
+      Boolean(message.mediaPath) ||
+      Boolean(message.videoPath) ||
+      (message.framePaths?.length ?? 0) > 0;
+    if (!hasContent) {
+      this.dmRoutedAt = Math.max(this.dmRoutedAt, message.msgtime);
+      return;
+    }
+
+    try {
+      sink.routeInbound({
+        msgid: message.msgid,
+        roomId: target.roomId,
+        from: message.from,
+        text: message.text ?? '',
+        msgtime: message.msgtime,
+        msgtype: message.msgtype,
+        ...(message.mediaPath ? { mediaPath: message.mediaPath } : {}),
+        ...(message.framePaths && message.framePaths.length > 0
+          ? { framePaths: message.framePaths }
+          : {}),
+        ...(message.videoPath ? { videoPath: message.videoPath } : {}),
+        channel: 'dm',
+      });
+      this.log(`单聊已投递患者回合 msgid=${tailId(message.msgid)} patient=${target.patientId}`);
+    } catch (error) {
+      this.log(
+        `单聊投递失败 msgid=${tailId(message.msgid)}：` +
+          `${error instanceof Error ? error.message : 'UNKNOWN'}`,
+      );
+    }
+    this.dmRoutedAt = Math.max(this.dmRoutedAt, message.msgtime);
   }
 
   /**
@@ -749,6 +818,8 @@ export class WecomRuntime {
         (draft) =>
           draft.advisorId === advisor.id &&
           draft.groupRoomId === roomId &&
+          // 单聊草稿挂在群里，但顾问在群里发言不代表回了单聊
+          draft.channel !== 'dm' &&
           draft.status === 'PUSHED' &&
           (draft.pushedAt ?? draft.createdAt) <= msgtime + AUTO_ACK_GRACE_MS,
       )
@@ -784,6 +855,45 @@ export class WecomRuntime {
   private ownsDraft(draft: Draft, actor: string): boolean {
     if (draft.advisorId === actor) return true;
     return this.store.getGroup(draft.groupRoomId)?.advisorId === actor;
+  }
+
+  /** 顾问在单聊里回复客户：把该客户的单聊草稿标记为已发送 */
+  private acknowledgeDmByStaffReply(customerId: string, msgtime: number, from: string): void {
+    if (!customerId) return;
+    const advisor = this.store.getAdvisor(this.config.advisorId);
+    if (!advisor) return;
+    if (from !== advisor.id && from !== advisor.chatId) return;
+
+    const drafts = this.store
+      .listDrafts()
+      .filter(
+        (draft) =>
+          draft.advisorId === advisor.id &&
+          draft.channel === 'dm' &&
+          draft.dmCustomerId === customerId &&
+          draft.status === 'PUSHED' &&
+          (draft.pushedAt ?? draft.createdAt) <= msgtime + AUTO_ACK_GRACE_MS,
+      )
+      .sort((a, b) => (a.pushedAt ?? a.createdAt) - (b.pushedAt ?? b.createdAt));
+
+    for (const draft of drafts) {
+      try {
+        const acked = this.service.acknowledge(draft.id, 'sent', draft.version ?? 1, 'archive');
+        this.promises?.ingestDraft(acked);
+        this.emit('draft.acked', {
+          draftId: draft.id,
+          advisorId: advisor.id,
+          ackAction: 'sent',
+          source: 'archive',
+        });
+        this.log(`单聊检测到顾问已回复，草稿 ${draft.id} 标记为已发送`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!message.startsWith('ALREADY_ACKNOWLEDGED')) {
+          this.log(`单聊自动标记已发送失败 ${draft.id}：${message}`);
+        }
+      }
+    }
   }
 
   /**

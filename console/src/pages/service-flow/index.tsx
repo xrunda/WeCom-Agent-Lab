@@ -705,6 +705,7 @@ export default function ServiceFlowPage() {
               <Tag bordered={false} color={RISK_LABELS[detail.draft.riskLevel].color}>
                 {RISK_LABELS[detail.draft.riskLevel].label}
               </Tag>
+              {detail.draft.channel === 'dm' && <Tag color="blue">单聊</Tag>}
               {detail.draft.fallback && <Tag color="orange">降级草稿</Tag>}
             </Space>
           ) : (

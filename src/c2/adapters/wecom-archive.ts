@@ -319,6 +319,34 @@ export class WeComArchiveAdapter implements ArchivePort {
       }));
   }
 
+  /** 单聊核验：员工发给指定客户的文字（单聊 roomid 为空串） */
+  async listDmSentMessages(params: {
+    fromUser: string;
+    customerId: string;
+    since: number;
+    until: number;
+  }): Promise<SentMessage[]> {
+    await this.pull();
+    return this.cache
+      .filter(
+        (r) =>
+          (r.roomid === undefined || r.roomid === '') &&
+          r.action === 'send' &&
+          r.msgtype === 'text' &&
+          r.from === params.fromUser &&
+          (r.tolist ?? []).includes(params.customerId) &&
+          r.msgtime >= params.since &&
+          r.msgtime <= params.until,
+      )
+      .map((r) => ({
+        msgid: r.msgid,
+        roomid: '',
+        from: r.from,
+        text: r.text?.content ?? '',
+        msgtime: r.msgtime,
+      }));
+  }
+
   /** 缓存里已有不晚于 since 的记录，说明这个时间窗已经被增量拉取覆盖 */
   private cacheCovers(since: number): boolean {
     return this.cache.some((r) => r.msgtime <= since);
@@ -559,6 +587,10 @@ export class WeComArchiveAdapter implements ArchivePort {
         ...(media.mediaMd5 ? { mediaMd5: media.mediaMd5 } : {}),
         ...(media.mediaSize !== undefined ? { mediaSize: media.mediaSize } : {}),
         ...(media.mediaFailed !== undefined ? { mediaFailed: media.mediaFailed } : {}),
+        ...(media.framePaths && media.framePaths.length > 0
+          ? { framePaths: media.framePaths }
+          : {}),
+        ...(media.videoPath ? { videoPath: media.videoPath } : {}),
         tolist: to,
       });
     }

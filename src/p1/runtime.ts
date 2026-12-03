@@ -342,6 +342,34 @@ export class PatientAgentRuntime {
   }
 
   /**
+   * 单聊入口：按外部成员找到患者的主服务群。
+   * 只返回 serving 且已分配顾问的群——单聊草稿、饮食/体征/记忆都挂到这条群会话上。
+   */
+  patientGroupByExternal(externalUserId: string):
+    | { patientId: string; groupId: string; roomId: string; displayName: string }
+    | undefined {
+    const patient = this.service.store
+      .listPatients()
+      .find((item) => item.externalUserId === externalUserId && item.deletedAt === undefined);
+    if (!patient) return undefined;
+    const bindings = [...this.service.store.listBindingsByPatient(patient.id)].sort(
+      (a, b) => Number(b.isPrimary) - Number(a.isPrimary),
+    );
+    for (const binding of bindings) {
+      const group = this.service.store.getGroup(binding.groupId);
+      if (!group || group.deletedAt !== undefined) continue;
+      if (group.status !== 'serving' || !group.advisorId) continue;
+      return {
+        patientId: patient.id,
+        groupId: group.id,
+        roomId: group.roomId,
+        displayName: patient.displayName,
+      };
+    }
+    return undefined;
+  }
+
+  /**
    * 侧边栏「草稿生成中」：客户消息已经进队列或正在回合里，草稿还没推到顾问侧。
    * 只读内存状态，不触发任何生成；草稿推到 PUSHED 后自动退出，由草稿卡片接管。
    */
@@ -868,6 +896,7 @@ export class PatientAgentRuntime {
     const summary = summarizeMessages(merged.messages) || '（无文字内容）';
     // #55：图片识别失败 / 超时时用专门的降级正文，风险至少 medium
     const hasImage = merged.messages.some((message) => message.msgtype === 'image');
+    const dm = merged.messages.some((message) => message.channel === 'dm');
     try {
       const result = await this.bridge.enqueueDraft({
         advisorId: group.advisorId ?? this.settings.advisorId,
@@ -879,8 +908,9 @@ export class PatientAgentRuntime {
         inboundMessageIds: messageIds(merged.messages),
         mediaIds: mediaPaths(merged.messages),
         videoPath: videoPath(merged.messages),
+        ...(dm ? { channel: 'dm' as const, dmCustomerId: merged.speaker.id } : {}),
         mediaKinds: hasImage ? ['image'] : [],
-        inboundSummary: summary,
+        inboundSummary: dm ? `（单聊）${summary}` : summary,
         body: hasImage
           ? imageFallbackBody(patient.displayName)
           : fallbackBody(this.settings, patient.displayName),
@@ -1146,6 +1176,7 @@ export class PatientAgentRuntime {
     }
 
     const group = turn.group;
+    const dm = turn.messages.some((message) => message.channel === 'dm');
     const result = await this.bridge.enqueueDraft({
       advisorId: group.advisorId ?? this.settings.advisorId,
       groupRoomId: group.roomId,
@@ -1156,8 +1187,9 @@ export class PatientAgentRuntime {
       inboundMessageIds: messageIds(turn.messages),
       mediaIds: mediaPaths(turn.messages),
       videoPath: videoPath(turn.messages),
+      ...(dm ? { channel: 'dm' as const, dmCustomerId: turn.speaker.id } : {}),
       mediaKinds: this.draftMediaKinds(turn),
-      inboundSummary: input.inboundSummary,
+      inboundSummary: dm ? `（单聊）${input.inboundSummary}` : input.inboundSummary,
       body,
       riskLevel,
       ruleIds: review?.hits ?? [],

@@ -124,6 +124,9 @@ export interface ServiceFlowDetailView {
     fallback: boolean;
     sandbox: boolean;
     demo: boolean;
+    /** 草稿由群消息还是单聊触发 */
+    channel: 'group' | 'dm';
+    dmCustomerId: string | null;
     cardTaskId: string | null;
     pushAttempts: number;
     verifyAttempts: number;
@@ -696,6 +699,8 @@ export function serviceFlowDetail(draft: Draft, ctx: FlowDetailContext): Service
       fallback: draft.fallback === true,
       sandbox: false,
       demo: row.demo,
+      channel: draft.channel === 'dm' ? 'dm' : 'group',
+      dmCustomerId: draft.dmCustomerId ?? null,
       cardTaskId: null,
       pushAttempts: draft.pushAttempts,
       verifyAttempts: draft.verifyAttempts,

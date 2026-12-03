@@ -319,3 +319,22 @@ test('#163 图片与正文不再转推给顾问', async () => {
   assert.deepEqual(store.getDraft('I1')?.mediaKinds, ['meal']);
   assert.equal(store.getDraft('I1')?.status, 'PUSHED');
 });
+
+test('单聊草稿保留 channel 与 dmCustomerId，供核验回读单聊', () => {
+  const { service, store } = prepare();
+  const draft = service.enqueueDraft({
+    advisorId: 'a1',
+    groupRoomId: 'room_1',
+    customerId: 'wmCust1',
+    customerName: '客户 1',
+    inboundMessageId: 'dm_in_1',
+    inboundSummary: '（单聊）今天早餐吃了什么',
+    body: '您好，早餐可以吃一个鸡蛋和半根玉米，搭配无糖豆浆。',
+    channel: 'dm',
+    dmCustomerId: 'wmCust1',
+  });
+
+  const saved = store.getDraft(draft.id);
+  assert.equal(saved?.channel, 'dm');
+  assert.equal(saved?.dmCustomerId, 'wmCust1');
+});

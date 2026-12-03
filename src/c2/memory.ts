@@ -193,6 +193,22 @@ export class MockArchive implements ArchivePort {
     );
   }
 
+  async listDmSentMessages(params: {
+    fromUser: string;
+    customerId: string;
+    since: number;
+    until: number;
+  }): Promise<SentMessage[]> {
+    return this.messages.filter(
+      (m) =>
+        m.roomid === '' &&
+        m.from === params.fromUser &&
+        (m.tolist ?? []).includes(params.customerId) &&
+        m.msgtime >= params.since &&
+        m.msgtime <= params.until,
+    );
+  }
+
   async listInboundMessages(params: {
     roomIds: string[];
     excludeSender: string;

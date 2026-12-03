@@ -97,6 +97,10 @@ export interface Draft {
   mediaIds?: string[];
   /** 本条输入的视频原件路径（MM-03）；详情页据此播放原视频 */
   videoPath?: string;
+  /** 草稿由群消息还是顾问↔客户单聊触发；单聊草稿仍挂在患者主服务群下 */
+  channel?: 'group' | 'dm';
+  /** 单聊触发时的外部客户 id，核验时据此回读单聊记录 */
+  dmCustomerId?: string;
   /** #55：图片类型，卡片标注与质检用；如 ['meal'] */
   mediaKinds?: string[];
   /** #55：原图已转推给顾问的时间，避免重试重复发图 */
@@ -172,6 +176,8 @@ export interface SentMessage {
   from: string;
   text: string;
   msgtime: number;
+  /** 单聊接收方（单聊 roomid 为空串时用于核验） */
+  tolist?: string[];
 }
 
 /** 存档里的客户侧消息：群聊中、发送者不是员工本人的消息 */
