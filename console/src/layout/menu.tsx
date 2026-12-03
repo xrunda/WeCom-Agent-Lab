@@ -15,7 +15,6 @@ import {
   LockOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
-  SettingOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   UserOutlined,
@@ -27,7 +26,7 @@ import type { MenuDataItem } from '@ant-design/pro-components';
  * 由 ConsoleLayout 在菜单文字后追加「即将」小旗。
  *
  * 导航按「服务 / 客户运营 / 团队 / 智能配置 / 洞察 / 系统」分组平铺：
- * 组标题只是标签，点开即达，减少逐级展开。系统设置保留二级菜单。
+ * 组标题只是标签，点开即达，减少逐级展开。系统分组也直接平铺，不再套「系统设置」二级入口。
  * 称谓相关文案从参数传入，避免写死「患者」。
  */
 export function buildMenuItems(term: string): MenuDataItem[] {
@@ -94,20 +93,13 @@ export function buildMenuItems(term: string): MenuDataItem[] {
       type: 'group',
       name: '系统',
       children: [
-        {
-          key: 'settings',
-          name: '系统设置',
-          icon: <SettingOutlined />,
-          children: [
-            { path: '/settings/agent', name: 'Agent 设定', icon: <RobotOutlined /> },
-            { path: '/settings/wecom', name: '企微接入状态', icon: <CloudServerOutlined /> },
-            { path: '/settings/model', name: 'AI 模型', icon: <ThunderboltOutlined /> },
-            { path: '/settings/accounts', name: '账号与角色', icon: <TeamOutlined /> },
-            { path: '/settings/audit', name: '审计日志', icon: <AuditOutlined /> },
-            { path: '/settings/security', name: '数据与安全', icon: <LockOutlined /> },
-            { path: '/settings/onboarding', name: '开通正式服务', icon: <KeyOutlined /> },
-          ],
-        },
+        { path: '/settings/agent', name: 'Agent 设定', icon: <RobotOutlined /> },
+        { path: '/settings/wecom', name: '企微接入状态', icon: <CloudServerOutlined /> },
+        { path: '/settings/model', name: 'AI 模型', icon: <ThunderboltOutlined /> },
+        { path: '/settings/accounts', name: '账号与角色', icon: <TeamOutlined /> },
+        { path: '/settings/audit', name: '审计日志', icon: <AuditOutlined /> },
+        { path: '/settings/security', name: '数据与安全', icon: <LockOutlined /> },
+        { path: '/settings/onboarding', name: '开通正式服务', icon: <KeyOutlined /> },
       ],
     },
   ];
