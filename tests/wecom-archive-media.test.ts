@@ -62,6 +62,7 @@ function adapterWith(
   isServiceGroup: (roomId: string) => boolean,
   transcribeVoice?: (audio: Buffer) => Promise<string>,
   video?: { frames?: number; run?: (args: string[], input: Buffer) => Promise<Buffer> },
+  isServedDm?: (record: ArchiveRecord) => boolean,
 ): WeComArchiveAdapter {
   return new WeComArchiveAdapter({
     binaryPath: '/bin/archive_dump',
@@ -70,12 +71,22 @@ function adapterWith(
     isServiceGroup,
     transcribeVoice,
     ...(video ? { video } : {}),
+    ...(isServedDm ? { isServedDm } : {}),
     media: {
       rootDir: root,
       downloader: new MediaDownloader(source, { rootDir: root, retryDelayMs: 0 }),
     },
     run: async () => dump(messages),
   });
+}
+
+/** 与插件注入的 isServedDm 同构：顾问与外部客户之间的单聊 */
+function servedDm(record: ArchiveRecord): boolean {
+  if (record.roomid !== undefined && record.roomid !== '') return false;
+  const to = (record.tolist ?? []).filter((id) => typeof id === 'string' && id !== '');
+  const from = typeof record.from === 'string' ? record.from : '';
+  if (from === 'LiGuang') return to[0]?.startsWith('wm') === true;
+  return to.includes('LiGuang') && from.startsWith('wm');
 }
 
 const SILK = Buffer.from([0x02, 0x23, 0x21, 0x53, 0x49, 0x4c, 0x4b, 0x5f, 0x56, 0x33]);
@@ -244,6 +255,107 @@ test('服务群语音转写后填入 text，音频不落盘', async () => {
     assert.equal(messages[0].mediaPath, undefined);
     assert.deepEqual(received, SILK);
     // 语音不落盘
+    assert.deepEqual(await readdir(root), []);
+  });
+});
+
+test('受服务单聊的图片按对端目录落盘，可进待回复', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: PNG, isFinish: true });
+    const adapter = adapterWith(
+      root,
+      source,
+      [
+        imageRecord({
+          roomid: '',
+          from: 'wmCUSTOMER',
+          tolist: ['LiGuang'],
+          text: undefined,
+        }),
+      ],
+      () => false,
+      undefined,
+      undefined,
+      servedDm,
+    );
+
+    await adapter.pull();
+    const messages = await adapter.listDmMessages({
+      staffUserIds: ['LiGuang'],
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0]?.msgtype, 'image');
+    assert.ok(messages[0]?.mediaPath?.includes('/dm-wmCUSTOMER/'));
+    assert.deepEqual(await readFile(messages[0]!.mediaPath!), PNG);
+  });
+});
+
+test('受服务单聊的语音转写后进入待回复内容', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: SILK, isFinish: true });
+    const adapter = adapterWith(
+      root,
+      source,
+      [
+        voiceRecord({
+          roomid: '',
+          from: 'wmCUSTOMER',
+          tolist: ['LiGuang'],
+        }),
+      ],
+      () => false,
+      async () => '早餐吃了两个鸡蛋',
+      undefined,
+      servedDm,
+    );
+
+    await adapter.pull();
+    const messages = await adapter.listDmMessages({
+      staffUserIds: ['LiGuang'],
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0]?.msgtype, 'voice');
+    assert.equal(messages[0]?.text, '早餐吃了两个鸡蛋');
+    // 单聊语音同样不落盘
+    assert.deepEqual(await readdir(root), []);
+  });
+});
+
+test('非受服务单聊的媒体不下载、不转写', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: PNG, isFinish: true });
+    const adapter = adapterWith(
+      root,
+      source,
+      [
+        imageRecord({
+          roomid: '',
+          from: 'wmCUSTOMER',
+          tolist: ['aiAssistant1'],
+          text: undefined,
+        }),
+      ],
+      () => false,
+    );
+
+    await adapter.pull();
+    const messages = await adapter.listDmMessages({
+      staffUserIds: ['LiGuang'],
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+
+    assert.equal(messages.length, 0);
+    assert.equal(source.calls, 0);
     assert.deepEqual(await readdir(root), []);
   });
 });
