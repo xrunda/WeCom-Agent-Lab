@@ -895,23 +895,50 @@ export default function ServiceFlowPage() {
                 },
                 {
                   key: 'media',
-                  label: `图片（${detail.media.length}）`,
+                  label: detail.video
+                    ? detail.media.length > 0
+                      ? `视频与关键帧（${detail.media.length}）`
+                      : '视频'
+                    : `图片（${detail.media.length}）`,
                   children:
-                    detail.media.length === 0 ? (
+                    detail.media.length === 0 && !detail.video ? (
                       <Empty description="该草稿没有图片消息" />
                     ) : (
-                      <Image.PreviewGroup>
-                        <Space wrap size={16}>
-                          {detail.media.map((item) => (
-                            <div key={item.id} className="flow-media-card">
-                              <Image src={item.url} width={200} height={150} />
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                {mediaKindLabel(item.kind)}
-                              </Text>
-                            </div>
-                          ))}
-                        </Space>
-                      </Image.PreviewGroup>
+                      <Space direction="vertical" size={12}>
+                        {detail.video ? (
+                          <div className="flow-media-card">
+                            <video
+                              src={detail.video.url}
+                              controls
+                              preload="metadata"
+                              playsInline
+                              style={{
+                                width: 360,
+                                maxWidth: '100%',
+                                borderRadius: 8,
+                                background: '#000',
+                              }}
+                            />
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {detail.video.label}
+                            </Text>
+                          </div>
+                        ) : null}
+                        {detail.media.length > 0 ? (
+                          <Image.PreviewGroup>
+                            <Space wrap size={16}>
+                              {detail.media.map((item) => (
+                                <div key={item.id} className="flow-media-card">
+                                  <Image src={item.url} width={200} height={150} />
+                                  <Text type="secondary" style={{ fontSize: 12 }}>
+                                    {item.frame ? '视频关键帧' : mediaKindLabel(item.kind)}
+                                  </Text>
+                                </div>
+                              ))}
+                            </Space>
+                          </Image.PreviewGroup>
+                        ) : null}
+                      </Space>
                     ),
                 },
                 {

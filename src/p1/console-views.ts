@@ -188,7 +188,9 @@ export interface ServiceFlowDetailView {
       resolvedAt: number | null;
     }>;
   };
-  media: Array<{ id: string; kind: string; url: string; label: string }>;
+  media: Array<{ id: string; kind: string; url: string; label: string; frame?: boolean }>;
+  /** 客户的原始视频（MM-03）：有视频时详情页播放，关键帧作缩略图 */
+  video: { id: string; url: string; label: string } | null;
 }
 
 export interface PatientView {
@@ -550,6 +552,11 @@ export function decodeArchiveMediaId(mediaId: string): string | undefined {
   }
 }
 
+/** 视频关键帧的文件命名：`<msgid>-f1.jpg`（MM-03）；视频原件是 `<msgid>.mp4` */
+export function isVideoFramePath(path: string): boolean {
+  return /-f\d+\.(jpe?g|png)$/i.test(path);
+}
+
 export interface FlowDetailContext extends DraftLookups {
   evidence?: {
     sent?: { msgid: string; text: string; msgtime: number } | null;
@@ -667,7 +674,11 @@ export function serviceFlowDetail(draft: Draft, ctx: FlowDetailContext): Service
     kind: draft.mediaKinds?.[0] ?? 'image',
     url: '',
     label: draft.inboundSummary,
+    ...(isVideoFramePath(path) ? { frame: true } : {}),
   }));
+  const video = draft.videoPath
+    ? { id: archiveMediaId(draft.videoPath), url: '', label: '原始视频' }
+    : null;
 
   return {
     draft: {
@@ -730,6 +741,7 @@ export function serviceFlowDetail(draft: Draft, ctx: FlowDetailContext): Service
         at: item.at,
       })),
     media,
+    video,
   };
 }
 

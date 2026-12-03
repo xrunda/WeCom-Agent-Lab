@@ -20,6 +20,8 @@ export interface MediaItem {
   kind: MediaKind;
   url: string;
   label: string;
+  /** 视频关键帧（MM-03）：详情页标注「视频关键帧」而不是普通图片 */
+  frame?: boolean;
 }
 
 const KIND_STYLE: Record<

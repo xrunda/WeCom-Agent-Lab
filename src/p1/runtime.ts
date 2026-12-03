@@ -8,7 +8,7 @@
  * 降级：回合超时 / 模型报错 / 没调工具 → 模板草稿（fallback=true）。
  * 核验结果通过 injectContext 写回会话，不唤醒新回合。
  */
-import { InboundMerger, mediaPaths, messageIds, summarizeMessages } from './merge.ts';
+import { InboundMerger, mediaPaths, messageIds, summarizeMessages, videoPath } from './merge.ts';
 import { buildPatientFacts } from './patient-facts.ts';
 import {
   buildSystemPrompt,
@@ -878,6 +878,7 @@ export class PatientAgentRuntime {
         lastInboundAt: merged.lastMessageAt,
         inboundMessageIds: messageIds(merged.messages),
         mediaIds: mediaPaths(merged.messages),
+        videoPath: videoPath(merged.messages),
         mediaKinds: hasImage ? ['image'] : [],
         inboundSummary: summary,
         body: hasImage
@@ -1154,6 +1155,7 @@ export class PatientAgentRuntime {
       lastInboundAt: turn.messages.at(-1)?.msgtime,
       inboundMessageIds: messageIds(turn.messages),
       mediaIds: mediaPaths(turn.messages),
+      videoPath: videoPath(turn.messages),
       mediaKinds: this.draftMediaKinds(turn),
       inboundSummary: input.inboundSummary,
       body,

@@ -53,6 +53,8 @@ export interface EnqueueDraftInput {
   inboundMessageIds?: string[];
   /** #54 / #63：合并输入附带的图片路径 */
   mediaIds?: string[];
+  /** MM-03：视频原件路径，详情页播放原视频 */
+  videoPath?: string;
   /** #55：图片类型（meal / report / medicine / other / image） */
   mediaKinds?: string[];
   inboundSummary: string;
@@ -195,6 +197,7 @@ export class C2Service {
       inboundMessageId: input.inboundMessageId,
       inboundMessageIds: input.inboundMessageIds ?? [input.inboundMessageId],
       mediaIds: input.mediaIds ?? [],
+      ...(input.videoPath ? { videoPath: input.videoPath } : {}),
       ...(input.mediaKinds && input.mediaKinds.length > 0
         ? { mediaKinds: [...input.mediaKinds] }
         : {}),

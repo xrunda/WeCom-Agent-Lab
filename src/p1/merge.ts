@@ -119,3 +119,8 @@ export function mediaPaths(messages: InboundMessage[]): string[] {
     ...(message.framePaths ?? []),
   ]);
 }
+
+/** 一批消息里最多带一段视频：取第一个有原件的视频路径 */
+export function videoPath(messages: InboundMessage[]): string | undefined {
+  return messages.find((message) => message.videoPath !== undefined)?.videoPath;
+}

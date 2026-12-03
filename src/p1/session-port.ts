@@ -37,6 +37,8 @@ export interface EnqueueAgentDraftInput {
   lastInboundAt?: number;
   inboundMessageIds: string[];
   mediaIds: string[];
+  /** MM-03：视频原件路径，详情页播放原视频 */
+  videoPath?: string;
   /** #55：图片类型，用于卡片标注与质检 */
   mediaKinds?: string[];
   inboundSummary: string;

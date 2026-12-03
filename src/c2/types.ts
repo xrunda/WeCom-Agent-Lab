@@ -95,6 +95,8 @@ export interface Draft {
   inboundMessageIds?: string[];
   /** 本条输入附带的图片路径（#54 / #63） */
   mediaIds?: string[];
+  /** 本条输入的视频原件路径（MM-03）；详情页据此播放原视频 */
+  videoPath?: string;
   /** #55：图片类型，卡片标注与质检用；如 ['meal'] */
   mediaKinds?: string[];
   /** #55：原图已转推给顾问的时间，避免重试重复发图 */

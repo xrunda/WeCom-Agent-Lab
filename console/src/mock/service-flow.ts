@@ -167,6 +167,8 @@ export interface FlowDetail {
   timeline: FlowTimelineItem[];
   audit: FlowAuditItem[];
   media: MediaItem[];
+  /** 客户原始视频（MM-03）；有值时详情页直接播放 */
+  video?: { id: string; url: string; label: string } | null;
   note?: string;
   /** 未核验草稿的告警状态：pending 为尚未关闭的未核验告警数 */
   unverifiedAlerts?: { pending: number; resolved: number };

@@ -4,7 +4,7 @@
  * 所有接口挂在 `/zhiban/api` 前缀下，由本插件自建认证、鉴权、限流与来源校验。
  * 契约以 docs/P1-api.md 为准；服务实现可离线单测（src/p1/console-*、sandbox）。
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain';
@@ -54,6 +54,7 @@ import type { MemoryRecord } from '../../src/p1/memory.ts';
 import type { Draft } from '../../src/c2/types.ts';
 import {
   advisorView,
+  archiveMediaId,
   buildPatientActions,
   buildPatientTimeline,
   dashboardKpis,
@@ -1735,8 +1736,9 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
     const archiveMediaFile = (mediaId: string): string | undefined => {
       const path = decodeArchiveMediaId(mediaId);
       if (!path) return undefined;
-      const known = consoleDrafts().some((draft) =>
-        (draft.mediaIds ?? []).some((item) => item === path),
+      const known = consoleDrafts().some(
+        (draft) =>
+          (draft.mediaIds ?? []).some((item) => item === path) || draft.videoPath === path,
       );
       return known ? path : undefined;
     };
@@ -2733,6 +2735,24 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
           ...item,
           url: `${API_PREFIX}/media/${item.id}`,
         }));
+        if (detail.video) {
+          detail.video.url = `${API_PREFIX}/media/${detail.video.id}`;
+        } else {
+          // 历史草稿没存 videoPath：从关键帧文件名反推 `<msgid>.mp4`，文件在就带出原视频
+          const framePath = (draft.mediaIds ?? []).find((item) => /-f\d+\.(jpe?g|png)$/i.test(item));
+          const candidate = framePath?.replace(/-f\d+\.(jpe?g|png)$/i, '.mp4');
+          if (candidate) {
+            const info = await stat(candidate).catch(() => null);
+            if (info?.isFile()) {
+              const videoId = archiveMediaId(candidate);
+              detail.video = {
+                id: videoId,
+                url: `${API_PREFIX}/media/${videoId}`,
+                label: '原始视频',
+              };
+            }
+          }
+        }
         // 未核验是草稿终态，但挂在它上面的告警是可以人工关掉的：
         // 抽屉据此决定要不要给「标记已核实」入口，而不是把入口永远挂在这种状态上。
         // 红线 / 急症告警同样要按草稿聚合出来，否则草稿页看不到、也没法处理。

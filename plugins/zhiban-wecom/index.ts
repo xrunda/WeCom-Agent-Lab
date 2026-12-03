@@ -383,6 +383,7 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
         inboundMessageId: input.inboundMessageIds[0] ?? `merged_${Date.now()}`,
         inboundMessageIds: input.inboundMessageIds,
         mediaIds: input.mediaIds,
+        videoPath: input.videoPath,
         mediaKinds: input.mediaKinds,
         inboundSummary: input.inboundSummary,
         body: input.body,
