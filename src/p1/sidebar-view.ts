@@ -71,6 +71,8 @@ export interface SidebarViewDeps {
   getAdvisorName?(advisorId: string): string | undefined;
   /** 该群在 since 之后生成、还没发出的草稿；没有则空 */
   latestDraft?(roomId: string, since: number): SidebarDraftRef | undefined;
+  /** 单聊草稿：按外部客户 id 找，单聊没有 roomId */
+  latestDmDraft?(externalUserId: string, since: number): SidebarDraftRef | undefined;
   /** 客户消息已收到、草稿还没生成出来时的进度；只反映内存状态 */
   draftProgress?(roomId: string): SidebarDraftState | undefined;
   now?: () => number;
@@ -255,7 +257,16 @@ export function buildSidebarContext(
     const convKey = dmConvKey(staffUserId, externalUserId);
     const canRead = advisor.permissions.includes('patient.read');
     const patient = deps.patientForExternal?.(externalUserId);
-    const open = pendingViews(deps.openItems(convKey), canRead, now, deps, undefined, null);
+    const items = deps.openItems(convKey);
+    const newest = items.reduce<PendingItem | undefined>(
+      (latest, item) => (!latest || item.lastAt > latest.lastAt ? item : latest),
+      undefined,
+    );
+    const draftRef = newest && deps.latestDmDraft
+      ? deps.latestDmDraft(externalUserId, newest.lastAt - DRAFT_MATCH_GRACE_MS)
+      : undefined;
+    const draft: SidebarDraftView | null = draftRef ? toDraftView(draftRef) : null;
+    const open = pendingViews(items, canRead, now, deps, newest?.id, draft, null);
     return {
       conv: {
         kind: 'dm',
@@ -270,8 +281,7 @@ export function buildSidebarContext(
         openCount: open.length,
         oldestWaitSeconds: maxWaitSeconds(open),
       },
-      // 单聊目前不出草稿
-      draft: null,
+      draft,
       profile: profileView(
         patient,
         canRead,

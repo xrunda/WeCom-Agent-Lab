@@ -621,6 +621,33 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
       };
     },
     /**
+     * 单聊草稿：按外部客户 id 找已生成、未发出的草稿（单聊没有 roomId）。
+     */
+    latestSidebarDmDraft(externalUserId: string, since: number) {
+      const draft = (serviceRef?.store.listDrafts() ?? [])
+        .filter((item) => item.channel === 'dm' && item.dmCustomerId === externalUserId)
+        .filter((item) => item.createdAt >= since)
+        .filter((item) => item.status === 'PUSHED')
+        .sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (!draft) return undefined;
+      return {
+        id: draft.id,
+        body: draft.body,
+        riskLevel: draft.riskLevel,
+        ruleNames: [...(draft.ruleNames ?? [])],
+        createdAt: draft.createdAt,
+        status: draft.status,
+        ...(draft.verification
+          ? {
+              verification: {
+                outcome: draft.verification.outcome,
+                checkedAt: draft.verification.checkedAt,
+              },
+            }
+          : {}),
+      };
+    },
+    /**
      * #163：侧边栏「跳过」→ 草稿置为 SKIPPED 并释放队列。
      * 已发送不再由顾问手点，运行时从存档里本人发言自动判定。
      */

@@ -562,3 +562,40 @@ test('#144 没有 patient.read 时不读取也不返回慢病档案', () => {
   assert.equal(view.profile?.chronic, null);
   assert.equal(called, 0);
 });
+
+test('单聊草稿挂到单聊待回复上', () => {
+  const dmItem = item({
+    id: 'pend_dm',
+    convKey: 'dm:LiGuang:wm_a',
+    kind: 'dm',
+    roomId: undefined,
+    customerId: 'wm_a',
+    lastAt: NOW - 60_000,
+    firstAt: NOW - 60_000,
+  });
+  const seen: Array<{ externalUserId: string; since: number }> = [];
+  const view = buildSidebarContext(
+    deps({
+      openItems: () => [dmItem],
+      latestDmDraft: (externalUserId, since) => {
+        seen.push({ externalUserId, since });
+        return {
+          id: 'draft_dm_1',
+          body: '早餐这样搭配可以，午餐注意少油。',
+          riskLevel: 'low',
+          ruleNames: [],
+          createdAt: NOW - 30_000,
+          status: 'PUSHED',
+        };
+      },
+    }),
+    { ...ADVISOR, wecomUserId: 'LiGuang' },
+    { externalUserId: 'wm_a' },
+  );
+
+  assert.deepEqual(seen, [{ externalUserId: 'wm_a', since: dmItem.lastAt - 5_000 }]);
+  assert.equal(view.conv.kind, 'dm');
+  assert.equal(view.pending.open[0]?.hasDraft, true);
+  assert.equal(view.pending.open[0]?.draft?.id, 'draft_dm_1');
+  assert.equal(view.draft?.id, 'draft_dm_1');
+});

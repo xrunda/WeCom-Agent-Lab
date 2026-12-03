@@ -81,6 +81,8 @@ interface WecomAdminLike {
   }>;
   /** #149：已生成、未发出的草稿；群服务未就绪时返回空 */
   latestSidebarDraft?(roomId: string, since: number): SidebarDraftRef | undefined;
+  /** 单聊草稿：按外部客户 id 找 */
+  latestSidebarDmDraft?(externalUserId: string, since: number): SidebarDraftRef | undefined;
   /** #163：侧边栏「跳过」推进草稿状态并释放队列；已发送由存档自动判定 */
   acknowledgeDraft?(
     draftId: string,
@@ -295,6 +297,12 @@ export function apply(ctx: DshSidebarContext, rawConfig: unknown): void {
                 ? {
                     latestDraft: (roomId: string, since: number) =>
                       admin.latestSidebarDraft?.(roomId, since),
+                  }
+                : {}),
+              ...(admin?.latestSidebarDmDraft
+                ? {
+                    latestDmDraft: (externalUserId: string, since: number) =>
+                      admin.latestSidebarDmDraft?.(externalUserId, since),
                   }
                 : {}),
               // 草稿生成进度来自患者运行时（合并窗口 / 回合）；旧版本没有该方法时省略
