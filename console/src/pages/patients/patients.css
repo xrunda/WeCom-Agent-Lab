@@ -72,3 +72,48 @@
 .h5-plan-fields .ant-descriptions-item-content {
   vertical-align: top;
 }
+
+/* 客户 Agent 抽屉：整体字号上调一档（920px 宽，阅读距离比列表页远） */
+.patient-agent-drawer .ant-drawer-title h5,
+.patient-agent-drawer .ant-drawer-title .ant-typography {
+  font-size: 18px;
+}
+
+.patient-agent-drawer .ant-drawer-body {
+  font-size: 15px;
+}
+
+.patient-agent-drawer .ant-tabs-tab .ant-tabs-tab-btn {
+  font-size: 15px;
+}
+
+.patient-agent-drawer .ant-descriptions.ant-descriptions-small .ant-descriptions-item-label,
+.patient-agent-drawer .ant-descriptions.ant-descriptions-small .ant-descriptions-item-content,
+.patient-agent-drawer .ant-descriptions .ant-descriptions-item-label,
+.patient-agent-drawer .ant-descriptions .ant-descriptions-item-content {
+  font-size: 15px;
+}
+
+.patient-agent-drawer .ant-form-item-label > label {
+  font-size: 14px;
+}
+
+.patient-agent-drawer .ant-input,
+.patient-agent-drawer .ant-select .ant-select-selection-item,
+.patient-agent-drawer .ant-select .ant-select-selection-placeholder,
+.patient-agent-drawer .ant-select .ant-select-selection-search-input,
+.patient-agent-drawer .ant-select-dropdown {
+  font-size: 15px;
+}
+
+.patient-agent-drawer .ant-btn {
+  font-size: 14px;
+}
+
+.patient-agent-drawer .ant-tag {
+  font-size: 13px;
+}
+
+.patient-agent-drawer .ant-typography {
+  font-size: 15px;
+}

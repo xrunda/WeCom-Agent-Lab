@@ -158,6 +158,7 @@ export function AgentDrawer({
       onClose={onClose}
       width={920}
       destroyOnHidden
+      className="patient-agent-drawer"
       extra={
         patient && can('export') ? (
           <Button icon={<FilePdfOutlined />} onClick={openExport}>
@@ -181,7 +182,7 @@ export function AgentDrawer({
                 </Tag>
               </Tooltip>
             ) : null}
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 14 }}>
               陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
               待执行 {patient.pendingPlanCount} 个
             </Text>
@@ -214,7 +215,7 @@ export function AgentDrawer({
             />
           ) : (
             <div className="agent-identity-line">
-              <Text type="secondary" style={{ fontSize: 12 }}>
+              <Text type="secondary" style={{ fontSize: 14 }}>
                 该 Agent 对应{term}：<Text strong>{detail.patient.displayName}</Text>
                 {detail.patient.nickname && detail.patient.nickname !== detail.patient.displayName
                   ? `（群昵称 ${detail.patient.nickname}）`
