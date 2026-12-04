@@ -165,6 +165,8 @@ export interface ArchiveMealView {
   foods: Array<{ name: string; portion?: string }>;
   notes?: string;
   hasPhoto: boolean;
+  /** 服务群或单聊提取；老记录缺省按群 */
+  channel?: 'group' | 'dm';
 }
 
 /**

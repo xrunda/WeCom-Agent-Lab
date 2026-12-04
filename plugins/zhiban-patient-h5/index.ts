@@ -92,6 +92,8 @@ interface MealLogRecordLike {
   notes?: string;
   mediaPath?: string;
   source?: 'wecom_archive' | 'h5';
+  /** 群聊或单聊提取 */
+  channel?: 'group' | 'dm';
   h5RecordId?: string;
 }
 
@@ -545,6 +547,7 @@ export function apply(ctx: DshPatientH5Context, rawConfig: unknown): void {
               foods: log.foods ?? [],
               ...(log.notes ? { notes: log.notes } : {}),
               hasPhoto: Boolean(log.mediaPath),
+              channel: log.channel === 'dm' ? 'dm' : 'group',
             }));
         },
         upsert: (input) => {
