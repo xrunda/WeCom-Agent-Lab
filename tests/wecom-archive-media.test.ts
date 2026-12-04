@@ -566,3 +566,44 @@ test('单聊语音转写失败会重试一次', async () => {
     assert.equal(messages[0]?.text, '重试后的转写');
   });
 });
+
+test('单聊语音转写失败后，下一轮 pull 会延迟重试', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: SILK, isFinish: true });
+    let calls = 0;
+    const adapter = adapterWith(
+      root,
+      source,
+      [
+        voiceRecord({
+          roomid: '',
+          from: 'wmCUSTOMER',
+          tolist: ['LiGuang'],
+          msgtime: Date.now(),
+        }),
+      ],
+      () => false,
+      async () => {
+        calls += 1;
+        // 首轮内两次都失败，第二轮 pull 的延迟重试成功
+        if (calls <= 2) throw new Error('ASR_DOWN');
+        return '第三轮才成功的转写';
+      },
+      undefined,
+      servedDm,
+    );
+
+    await adapter.pull();
+    assert.equal(calls, 2);
+    await adapter.pull();
+    assert.equal(calls, 3);
+
+    const messages = await adapter.listDmMessages({
+      staffUserIds: ['LiGuang'],
+      since: 0,
+      until: Date.now() + 1_000,
+      includeMedia: true,
+    });
+    assert.equal(messages[0]?.text, '第三轮才成功的转写');
+  });
+});

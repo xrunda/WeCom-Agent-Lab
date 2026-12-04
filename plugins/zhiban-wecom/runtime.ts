@@ -595,6 +595,11 @@ export class WecomRuntime {
       return;
     }
     const text = (message.text ?? '').trim();
+    // 语音转写失败先等延迟重试（最多约 2 分钟）；仍没有正文再走占位兜底，
+    // 避免 ASR 短暂故障马上把「请再发一次」发给客户。
+    if (text === '' && message.msgtype === 'voice' && this.clock.now() - message.msgtime < 120_000) {
+      return;
+    }
     // 语音/图片处理失败时仍要起一轮：否则客户只看到「待回复」，没有草稿也不会被问一句。
     const placeholder =
       text === '' && message.msgtype === 'voice'

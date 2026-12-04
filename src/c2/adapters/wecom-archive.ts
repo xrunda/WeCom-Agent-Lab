@@ -223,6 +223,8 @@ export class WeComArchiveAdapter implements ArchivePort {
   private seq: number;
   private cache: ArchiveRecord[] = [];
   private known = new Set<string>();
+  /** 语音转写失败后的延迟重试次数：每条最多再试 3 轮，覆盖短暂 ASR 故障 */
+  private readonly voiceAttempts = new Map<string, number>();
   /** 本轮 pull 中只计数、未落正文的记录数 */
   private nonServiceCount = 0;
   /** 从持久化 seq 恢复时的起点；回读补拉一次后清空 */
@@ -262,6 +264,8 @@ export class WeComArchiveAdapter implements ArchivePort {
   async pull(): Promise<number> {
     let added = 0;
     this.nonServiceCount = 0;
+    // 先补试上一轮失败的语音：ASR 短时故障不应该让客户语音永久没有正文
+    await this.retryVoiceTranscriptions();
     for (let i = 0; i < this.maxBatches; i += 1) {
       const before = this.seq;
       const out = await this.fetch(this.seq);
@@ -276,6 +280,28 @@ export class WeComArchiveAdapter implements ArchivePort {
       this.log(`存档拉入 ${added} 条${nonService}，seq=${this.seq}`);
     }
     return added;
+  }
+
+  /**
+   * 延迟重试失败的语音转写。
+   *
+   * 单轮内已经重试一次；仍失败时保留 voiceFailed，由后续每轮 pull 再试，
+   * 最多 3 轮、只在 15 分钟内重试。成功后退回正常链路（服务群进回合，
+   * 单聊等下一轮或占位兜底）。
+   */
+  private async retryVoiceTranscriptions(): Promise<void> {
+    const now = Date.now();
+    for (const record of this.cache) {
+      if (record.msgtype !== 'voice' || record.text?.content) continue;
+      if (record.voiceFailed !== true) continue;
+      if (now - (record.msgtime ?? 0) > 15 * 60_000) continue;
+      const attempts = this.voiceAttempts.get(record.msgid) ?? 0;
+      if (attempts >= 3) continue;
+      this.voiceAttempts.set(record.msgid, attempts + 1);
+      record.voiceFailed = false;
+      await this.transcribeVoiceMessage(record);
+      if (record.text?.content) this.voiceAttempts.delete(record.msgid);
+    }
   }
 
   async listSentMessages(params: {

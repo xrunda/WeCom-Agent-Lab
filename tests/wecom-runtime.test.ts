@@ -1004,6 +1004,10 @@ test('单聊语音转写失败也要起回合，让顾问能回一句', async ()
   h.runtime.start();
   try {
     await h.runtime.pollOnce();
+    // 2 分钟内先等 ASR 延迟重试，不急着发「请再发一次」
+    assert.equal(routed.some((message) => message.text.includes('未能转写')), false);
+    h.clock.advance(130_000);
+    await h.runtime.pollOnce();
     const item = routed.find((message) => message.text.includes('未能转写'));
     assert.ok(item, '转写失败的语音也要投递患者回合');
     assert.equal(item.channel, 'dm');
