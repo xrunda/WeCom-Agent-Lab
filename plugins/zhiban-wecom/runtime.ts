@@ -594,8 +594,17 @@ export class WecomRuntime {
       this.dmRoutedAt = Math.max(this.dmRoutedAt, message.msgtime);
       return;
     }
+    const text = (message.text ?? '').trim();
+    // 语音/图片处理失败时仍要起一轮：否则客户只看到「待回复」，没有草稿也不会被问一句。
+    const placeholder =
+      text === '' && message.msgtype === 'voice'
+        ? '[语音]（系统未能转写，请客户用文字补充）'
+        : text === '' && message.msgtype === 'image'
+          ? '[图片]（系统未能读取，请客户重新发送或用文字描述）'
+          : '';
     const hasContent =
-      (message.text ?? '').trim() !== '' ||
+      text !== '' ||
+      placeholder !== '' ||
       Boolean(message.mediaPath) ||
       Boolean(message.videoPath) ||
       (message.framePaths?.length ?? 0) > 0;
@@ -609,7 +618,7 @@ export class WecomRuntime {
         msgid: message.msgid,
         roomId: target.roomId,
         from: message.from,
-        text: message.text ?? '',
+        text: text !== '' ? text : placeholder,
         msgtime: message.msgtime,
         msgtype: message.msgtype,
         ...(message.mediaPath ? { mediaPath: message.mediaPath } : {}),

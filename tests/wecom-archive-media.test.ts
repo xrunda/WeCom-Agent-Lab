@@ -529,3 +529,40 @@ test('视频下载失败：不静默丢弃，写兜底文案让 Agent 请客户�
     assert.equal(messages[0]!.framePaths, undefined);
   });
 });
+
+test('单聊语音转写失败会重试一次', async () => {
+  await withRoot(async (root) => {
+    const source = new FakeSource({ data: SILK, isFinish: true });
+    let calls = 0;
+    const adapter = adapterWith(
+      root,
+      source,
+      [
+        voiceRecord({
+          roomid: '',
+          from: 'wmCUSTOMER',
+          tolist: ['LiGuang'],
+        }),
+      ],
+      () => false,
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('ASR_DOWN');
+        return '重试后的转写';
+      },
+      undefined,
+      servedDm,
+    );
+
+    await adapter.pull();
+    const messages = await adapter.listDmMessages({
+      staffUserIds: ['LiGuang'],
+      since: 0,
+      until: 10_000,
+      includeMedia: true,
+    });
+
+    assert.equal(calls, 2);
+    assert.equal(messages[0]?.text, '重试后的转写');
+  });
+});

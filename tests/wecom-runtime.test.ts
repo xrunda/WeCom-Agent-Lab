@@ -968,3 +968,46 @@ test('#159 每轮轮询前都会对齐服务群白名单', async () => {
   }
   assert.equal(calls, 2);
 });
+
+test('单聊语音转写失败也要起回合，让顾问能回一句', async () => {
+  const routed: Array<{ text: string; channel?: string }> = [];
+  const h = harness({
+    isServedDm: (record) => record.roomid === '' && (record.tolist ?? []).includes(ADV),
+    patient: {
+      observeRooms: () => undefined,
+      routeInbound: (message) => {
+        routed.push(message as unknown as { text: string; channel?: string });
+        return { handled: true, decision: { action: 'turn', reason: 'SERVING' } };
+      },
+      handleDraftVerified: async () => undefined,
+      handleAdvisorText: async () => false,
+      patientGroupByExternal: () => ({
+        patientId: 'pat_1',
+        groupId: 'grp_1',
+        roomId: 'wrGROUP1',
+        displayName: '林秀兰',
+      }),
+    },
+    extraMessages: [
+      {
+        msgid: 'msg_dm_voice_empty',
+        action: 'send',
+        from: 'wmDMCUST',
+        tolist: [ADV],
+        roomid: '',
+        msgtime: 1_000_000 - 2_000,
+        msgtype: 'voice',
+        voice: { sdkfileid: '', md5sum: '', voice_size: 0, play_length: 2 },
+      },
+    ],
+  });
+  h.runtime.start();
+  try {
+    await h.runtime.pollOnce();
+    const item = routed.find((message) => message.text.includes('未能转写'));
+    assert.ok(item, '转写失败的语音也要投递患者回合');
+    assert.equal(item.channel, 'dm');
+  } finally {
+    await h.runtime.stop();
+  }
+});

@@ -810,28 +810,32 @@ export class WeComArchiveAdapter implements ArchivePort {
       return;
     }
 
-    let text: string;
-    try {
-      const audio = await this.media.download({
-        sdkfileid,
-        expectedMd5: typeof voice?.md5sum === 'string' ? voice.md5sum : undefined,
-      });
-      // 只记大小，不记音频内容
-      this.log(`  语音拉取 msgid=${tailId(record.msgid)} size=${audio.size}`);
-      text = (await transcribe(audio.buffer)).trim();
-    } catch (error) {
-      const code =
-        error instanceof Error && 'code' in error
-          ? String((error as { code: unknown }).code)
-          : 'VOICE_FAILED';
-      record.voiceFailed = true;
-      this.log(`  语音转写失败 msgid=${tailId(record.msgid)}：${code}`);
-      return;
+    let text = '';
+    let lastCode = 'VOICE_FAILED';
+    // ASR 偶发超时/5xx：重试一次再放弃，避免一条语音因为瞬时故障整轮丢失
+    for (let attempt = 0; attempt < 2 && text === ''; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      try {
+        const audio = await this.media.download({
+          sdkfileid,
+          expectedMd5: typeof voice?.md5sum === 'string' ? voice.md5sum : undefined,
+        });
+        // 只记大小，不记音频内容
+        this.log(`  语音拉取 msgid=${tailId(record.msgid)} size=${audio.size}`);
+        text = (await transcribe(audio.buffer)).trim();
+        if (text === '') lastCode = 'VOICE_EMPTY';
+      } catch (error) {
+        lastCode =
+          error instanceof Error && 'code' in error
+            ? String((error as { code: unknown }).code)
+            : 'VOICE_FAILED';
+      }
     }
-
     if (text === '') {
       record.voiceFailed = true;
-      this.log(`  语音识别结果为空 msgid=${tailId(record.msgid)}`);
+      this.log(`  语音转写失败 msgid=${tailId(record.msgid)}：${lastCode}`);
       return;
     }
 
