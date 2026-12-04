@@ -166,6 +166,10 @@ test('#55 mealLogView 不暴露服务器路径，photoUrl 可空', () => {
   const multi = mealLogView(record, '/a/photo', ['/a/photo', '/a/photo?index=1']);
   assert.equal(multi.photoUrl, '/a/photo');
   assert.deepEqual(multi.photoUrls, ['/a/photo', '/a/photo?index=1']);
+  assert.equal(multi.channel, 'group');
+
+  const dm = mealLogView({ ...record, channel: 'dm' });
+  assert.equal(dm.channel, 'dm');
 });
 
 test('#55 图片降级正文与类型标签', () => {

@@ -1305,6 +1305,7 @@ export class PatientAgentRuntime {
       tenantId: turn.patient.tenantId,
       patientId: turn.patient.id,
       groupId: turn.group.id,
+      channel: turn.messages.some((message) => message.channel === 'dm') ? 'dm' : 'group',
       ...(firstImage ?? videoMessage ? { messageId: (firstImage ?? videoMessage)!.msgid } : {}),
       ...(mediaPaths[0] ? { mediaPath: mediaPaths[0] } : {}),
       ...(mediaPaths.length > 1 ? { mediaPaths } : {}),
