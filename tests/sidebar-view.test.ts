@@ -599,3 +599,32 @@ test('单聊草稿挂到单聊待回复上', () => {
   assert.equal(view.pending.open[0]?.draft?.id, 'draft_dm_1');
   assert.equal(view.draft?.id, 'draft_dm_1');
 });
+
+test('单聊没有草稿时显示生成中占位', () => {
+  const dmItem = item({
+    id: 'pend_dm_2',
+    convKey: 'dm:LiGuang:wm_a',
+    kind: 'dm',
+    roomId: undefined,
+    customerId: 'wm_a',
+    lastAt: NOW - 60_000,
+    firstAt: NOW - 60_000,
+  });
+  const seen: string[] = [];
+  const view = buildSidebarContext(
+    deps({
+      openItems: () => [dmItem],
+      latestDmDraft: () => undefined,
+      draftProgressForExternal: (externalUserId) => {
+        seen.push(externalUserId);
+        return { state: 'generating', since: NOW - 20_000 };
+      },
+    }),
+    { ...ADVISOR, wecomUserId: 'LiGuang' },
+    { externalUserId: 'wm_a' },
+  );
+
+  assert.deepEqual(seen, ['wm_a']);
+  assert.equal(view.pending.open[0]?.draftState?.state, 'generating');
+  assert.equal(view.pending.open[0]?.hasDraft, false);
+});

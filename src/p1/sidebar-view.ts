@@ -75,6 +75,8 @@ export interface SidebarViewDeps {
   latestDmDraft?(externalUserId: string, since: number): SidebarDraftRef | undefined;
   /** 客户消息已收到、草稿还没生成出来时的进度；只反映内存状态 */
   draftProgress?(roomId: string): SidebarDraftState | undefined;
+  /** 单聊的草稿生成进度：按外部客户 id 找患者主服务群，再查该群的进度 */
+  draftProgressForExternal?(externalUserId: string): SidebarDraftState | undefined;
   now?: () => number;
 }
 
@@ -266,7 +268,12 @@ export function buildSidebarContext(
       ? deps.latestDmDraft(externalUserId, newest.lastAt - DRAFT_MATCH_GRACE_MS)
       : undefined;
     const draft: SidebarDraftView | null = draftRef ? toDraftView(draftRef) : null;
-    const open = pendingViews(items, canRead, now, deps, newest?.id, draft, null);
+    // 单聊消息会投进患者主服务群的回合，生成进度按该群查
+    const progress = newest
+      ? (deps.draftProgressForExternal?.(externalUserId) ?? null)
+      : null;
+    const draftState: SidebarDraftState | null = draft ? null : progress;
+    const open = pendingViews(items, canRead, now, deps, newest?.id, draft, draftState);
     return {
       conv: {
         kind: 'dm',

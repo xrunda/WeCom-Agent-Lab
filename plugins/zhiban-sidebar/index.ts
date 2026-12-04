@@ -307,7 +307,24 @@ export function apply(ctx: DshSidebarContext, rawConfig: unknown): void {
                 : {}),
               // 草稿生成进度来自患者运行时（合并窗口 / 回合）；旧版本没有该方法时省略
               ...(patient?.draftProgress
-                ? { draftProgress: (roomId: string) => patient.draftProgress?.(roomId) }
+                ? {
+                    draftProgress: (roomId: string) => patient.draftProgress?.(roomId),
+                    draftProgressForExternal: (externalUserId: string) => {
+                      const record = patient
+                        ?.listPatients()
+                        .find((item) => item.externalUserId === externalUserId);
+                      if (!record) return undefined;
+                      const bindings = patient.getPatientBindings?.(record.id) ?? [];
+                      const primary = bindings
+                        .slice()
+                        .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))[0];
+                      if (!primary) return undefined;
+                      const roomId = patient
+                        .listGroups()
+                        .find((group) => group.id === primary.groupId)?.roomId;
+                      return roomId ? patient.draftProgress?.(roomId) : undefined;
+                    },
+                  }
                 : {}),
             },
             advisor,
