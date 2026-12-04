@@ -12,6 +12,8 @@ export type MediaKind =
   | 'voice'
   | 'file'
   | 'video'
+  /** 血压计/血糖仪等仪器读数照片 */
+  | 'vitals'
   /** image_classify 的兜底类型：看到了图，但判断不出是餐食/报告/药品 */
   | 'other';
 
@@ -35,6 +37,7 @@ const KIND_STYLE: Record<
   voice: { bg: '#fef2f2', accent: '#ef4444', ink: '#7f1d1d', glyph: '音', label: '语音' },
   file: { bg: '#f8fafc', accent: '#64748b', ink: '#334155', glyph: '文', label: '文件' },
   video: { bg: '#fdf4ff', accent: '#d946ef', ink: '#701a75', glyph: '视', label: '视频' },
+  vitals: { bg: '#f0f9ff', accent: '#0ea5e9', ink: '#0c4a6e', glyph: '测', label: '体征' },
   other: { bg: '#f8fafc', accent: '#64748b', ink: '#334155', glyph: '他', label: '其他' },
 };
 

@@ -115,7 +115,8 @@ export function buildChronicToolDefinitions(handlers: ChronicToolHandlers): Regi
       description:
         '把客户在对话中明确说出的血压、血糖等体征、慢病诊断、正在服用的药品或补充说明写入慢病管理档案。' +
         '只记录客户原话里的明确信息，不做推断；化验单、报告或药品图片里的数字/剂量不要通过本工具写入，' +
-        '应建议顾问在控制台核对后录入。客户只是询问、没有提供明确信息时不要调用。',
+        '应建议顾问在控制台核对后录入。血压计、血糖仪、体重秤等仪器屏幕上的读数属于例外：可以按【本轮图片】的 vitals 规则写入，context 填「照片识别」。' +
+        '客户只是询问、没有提供明确信息时不要调用。',
       parameters: CHRONIC_RECORD_PARAMETERS,
       output: {
         schema: CHRONIC_RECORD_RESULT_SCHEMA,

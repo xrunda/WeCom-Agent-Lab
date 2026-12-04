@@ -102,10 +102,13 @@ test('#55 loadTurnImages 只记失败张数，单轮最多注入上限张', asyn
   assert.equal(all.failed, 1);
 });
 
-test('#55 image_classify 只接受四种类型与 0–1 置信度', () => {
+test('#55 image_classify 只接受五种类型与 0–1 置信度', () => {
   const ok = validateImageClassify({ kind: 'meal', confidence: 0.8, finding: '一份火锅' });
   assert.equal(ok.ok, true);
   if (ok.ok) assert.equal(ok.value.kind, 'meal');
+
+  const vitals = validateImageClassify({ kind: 'vitals', confidence: 0.9, finding: '血压 140/85' });
+  assert.equal(vitals.ok, true);
 
   const bad = validateImageClassify({ kind: 'food', confidence: 1.2 });
   assert.equal(bad.ok, false);
@@ -170,11 +173,14 @@ test('#55 图片降级正文与类型标签', () => {
   assert.equal(imageFallbackBody(''), '收到您的照片，顾问稍后为您详细回复。');
   assert.equal(imageKindLabel('meal'), '餐食');
   assert.equal(imageKindLabel('report'), '化验单 / 报告');
+  assert.equal(imageKindLabel('vitals'), '体征仪读数');
   assert.equal(imageKindLabel(undefined), '图片');
   assert.match(imageInstructionBlock(2), /image_classify/);
   assert.match(imageInstructionBlock(2), /meal_log_write/);
   assert.match(imageInstructionBlock(2), /不解读任何指标/);
   assert.match(imageInstructionBlock(2), /riskLevel 至少为 medium/);
+  assert.match(imageInstructionBlock(2), /vitals/);
+  assert.match(imageInstructionBlock(2), /照片识别/);
   assert.equal(imageInstructionBlock(0), '');
 });
 
@@ -183,6 +189,8 @@ test('#55 meal-vision skill 覆盖类型分流与红线约束', () => {
   assert.match(MEAL_VISION_SKILL, /meal_log_write/);
   assert.match(MEAL_VISION_SKILL, /不解读指标/);
   assert.match(MEAL_VISION_SKILL, /不判断能否服用/);
+  assert.match(MEAL_VISION_SKILL, /体征仪读数/);
+  assert.match(MEAL_VISION_SKILL, /照片识别/);
   // 租户名拆开拼接，避免测试文件本身命中 `grep -ri` 检查
   assert.equal(MEAL_VISION_SKILL.includes(['七', '通'].join('')), false);
 });

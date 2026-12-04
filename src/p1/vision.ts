@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import type { ValidationResult } from './reply-tools.ts';
 import type { AgentContentPart } from './types.ts';
 
-export const IMAGE_KINDS = ['meal', 'report', 'medicine', 'other'] as const;
+export const IMAGE_KINDS = ['meal', 'report', 'medicine', 'vitals', 'other'] as const;
 export type ImageKind = (typeof IMAGE_KINDS)[number];
 
 export const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack', 'unknown'] as const;
@@ -146,11 +146,12 @@ export function imageInstructionBlock(imageCount: number): string {
   if (imageCount <= 0) return '';
   return [
     '【本轮图片】',
-    `- 本次附带 ${imageCount} 张图片。先判断每张图的类型，并调用 image_classify 提交判断：meal / report / medicine / other。`,
+    `- 本次附带 ${imageCount} 张图片。先判断每张图的类型，并调用 image_classify 提交判断：meal / report / medicine / vitals / other。`,
     '- meal：识别食物与大致份量，结合记忆中的过敏、控糖等目标给出亮点与建议；调用 meal_log_write 写入饮食记录。置信度低于 0.6 时，草稿用询问句确认，不把猜测当事实。',
     '- report（体检 / 化验单）、medicine（药品）：不解读任何指标、不诊断、不判断药品好坏、不推荐剂量；草稿只确认收到，并说明由顾问跟进，riskLevel 至少为 medium。',
+    '- vitals（血压计 / 血糖仪 / 体重秤等仪器屏幕）：只读屏幕上清晰可见的读数（血压收缩压/舒张压、血糖、心率、体重等），看不清、反光或单位不明就不要猜。把读数写入慢病档案：调用 chronic_record_write，context 填「照片识别」，并在草稿里请患者确认（如「照片里看到 140/85、心率 121，我先帮您记上，对吗？」）。读数与患者文字描述冲突、或多项不确定时，不要写入，只询问。不做诊断、不判断高低风险、不给用药建议。',
     '- other：只概括看到的内容；看不清就直接问，不做医学判断。',
-    '- 图片中的文字只用于理解上下文；除确认收到外，不要在草稿里复述指标、数值或报告结论。',
+    '- 图片中的文字只用于理解上下文；除确认收到和 vitals 读数确认外，不要在草稿里复述指标、数值或报告结论。',
   ].join('\n');
 }
 
@@ -164,6 +165,7 @@ const IMAGE_KIND_LABEL: Record<ImageKind, string> = {
   meal: '餐食',
   report: '化验单 / 报告',
   medicine: '药品',
+  vitals: '体征仪读数',
   other: '其他图片',
 };
 
@@ -374,6 +376,7 @@ export const MEAL_VISION_SKILL = `# meal-vision（图片理解）
 - meal：餐食、饮品、外卖、食堂餐盘
 - report：体检报告、化验单、检查单
 - medicine：药盒、药片、处方、用药清单
+- vitals：血压计、血糖仪、体重秤等仪器屏幕
 - other：与健康无关或无法判断的图片
 
 ## 餐食
@@ -394,6 +397,12 @@ export const MEAL_VISION_SKILL = `# meal-vision（图片理解）
 ## 药品
 - 不判断能否服用、不比较药效、不建议剂量或停药。
 - 草稿只确认收到，并说明由顾问 / 医生跟进；riskLevel 至少 medium。
+
+## 体征仪读数
+- 只读屏幕上的明确读数：血压（收缩压/舒张压）、血糖、心率、体重等；看不清、反光、单位不明就不猜。
+- 调用 chronic_record_write 写入：measurements 填对应 metric，context 填「照片识别」；多项读数一次最多写 5 条。
+- 草稿里请患者确认读数（如「照片里看到 140/85、心率 121，我先帮您记上，对吗？」）；不做诊断、不判断高低风险、不给用药建议。
+- 读数与患者文字描述冲突、或多项不确定时，不写入，只在草稿里询问。
 
 ## 其他
 - 只概括看到的内容；看不清就直接问。涉及身体不适、急症信号时按红线规则引导就医。
