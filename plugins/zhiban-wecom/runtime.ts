@@ -630,10 +630,12 @@ export class WecomRuntime {
       });
       this.log(`单聊已投递患者回合 msgid=${tailId(message.msgid)} patient=${target.patientId}`);
     } catch (error) {
+      // 投递失败不推进水位：下一轮还会再试一次，避免一次瞬时异常把消息永久跳过
       this.log(
         `单聊投递失败 msgid=${tailId(message.msgid)}：` +
           `${error instanceof Error ? error.message : 'UNKNOWN'}`,
       );
+      return;
     }
     this.dmRoutedAt = Math.max(this.dmRoutedAt, message.msgtime);
   }
