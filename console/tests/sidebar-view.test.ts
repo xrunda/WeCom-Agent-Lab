@@ -465,7 +465,7 @@ describe('草稿与手动处理（#149）', () => {
     expect(itemRoot.querySelector('[data-copy]')!.hasAttribute('disabled')).toBe(true);
   });
 
-  it('没有待回复条目时草稿单独成卡，可以跳过', () => {
+  it('没有待回复条目时草稿单独成卡，右上角关闭可以跳过', () => {
     const skipped: string[] = [];
     const root = document.createElement('div');
     render(
@@ -477,11 +477,32 @@ describe('草稿与手动处理（#149）', () => {
     expect(root.textContent).toContain('待发送草稿');
     expect(root.querySelector('.draft-body')!.textContent).toBe(draft.body);
 
-    const button = root.querySelector<HTMLButtonElement>('[data-skip-draft]')!;
-    expect(button.textContent).toBe('跳过');
+    const button = root.querySelector<HTMLButtonElement>('.draft-close')!;
+    expect(button.getAttribute('aria-label')).toBe('跳过这条草稿');
     button.click();
     expect(skipped).toEqual(['draft_1']);
     expect(button.disabled).toBe(true);
+  });
+
+  it('有草稿的待回复不再重复放复制原话/跳过，关闭走草稿右上角', () => {
+    const closed: Array<{ id: string; reason: string }> = [];
+    const root = document.createElement('div');
+    render(root, { kind: 'ready', data: draftData() }, {
+      onClose: (id, reason) => closed.push({ id, reason }),
+    });
+
+    const item = root.querySelector('.item')!;
+    expect(item.querySelector('[data-copy]')).toBeNull();
+    expect(
+      [...item.querySelectorAll('.op')].map((element) => element.textContent),
+    ).toEqual(['复制草稿']);
+
+    const close = item.querySelector<HTMLButtonElement>('.draft-close')!;
+    expect(close.dataset.close).toBe('dismissed');
+    expect(close.dataset.item).toBe('p1');
+    close.click();
+    expect(closed).toEqual([{ id: 'p1', reason: 'dismissed' }]);
+    expect(close.disabled).toBe(true);
   });
 });
 
