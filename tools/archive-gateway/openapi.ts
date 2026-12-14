@@ -14,7 +14,14 @@ export const agentApiSpec = {
       '存档只保留最近 5 天，网关不落库，消费方必须自己持久化 seq。',
   },
   servers: [
-    { url: 'http://127.0.0.1:3090', description: '部署机回环 / SSH 隧道' },
+    {
+      url: 'https://zhiban.xrunda.com/archive-gateway',
+      description: '公网 HTTPS 入口（Bearer token；限流）',
+    },
+    {
+      url: 'http://127.0.0.1:3090',
+      description: '部署机回环 / SSH 隧道（运维备选）',
+    },
   ],
   security: [{ bearerAuth: [] }],
   paths: {

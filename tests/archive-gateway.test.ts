@@ -239,7 +239,7 @@ test('Agent 文档、OpenAPI 与索引免鉴权可读', async () => {
 
     const index = await fetch(`${h.base}/`);
     assert.equal(index.status, 200);
-    assert.match(await index.text(), /\/agent.md/);
+    assert.match(await index.text(), /agent\.md/);
   } finally {
     await h.close();
   }

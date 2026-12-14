@@ -197,12 +197,13 @@ async function readAgentDoc(): Promise<string> {
   return agentDocCache;
 }
 
+/** 相对路径：无论挂在域名根还是 /archive-gateway/ 前缀下都能打开 */
 const INDEX_TEXT =
   'WeCom Archive Gateway\n' +
-  'Docs: /agent.md\n' +
-  'Docs alias: /llms.txt\n' +
-  'OpenAPI: /openapi.json\n' +
-  'Health: /health\n';
+  'Docs: agent.md\n' +
+  'Docs alias: llms.txt\n' +
+  'OpenAPI: openapi.json\n' +
+  'Health: health\n';
 
 function sendError(res: ServerResponse, error: unknown): void {
   if (error instanceof GatewayError) {

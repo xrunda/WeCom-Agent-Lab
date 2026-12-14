@@ -1,6 +1,11 @@
 # 会话存档网关 · Agent API
 
-Base URL（经 SSH 隧道后）：`http://127.0.0.1:3090`
+Base URL（公网）：`https://zhiban.xrunda.com/archive-gateway`
+
+运维/本机备选：`http://127.0.0.1:3090`（SSH 隧道后，路径相同）
+
+**所有路径都相对于 Base URL。** 例如 `GET /messages` 实际是
+`https://zhiban.xrunda.com/archive-gateway/messages`。
 
 - 机器可读规范：`GET /openapi.json`
 - 本文件：`GET /agent.md`（同 `GET /llms.txt`）

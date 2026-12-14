@@ -2,6 +2,7 @@
 
 > 给**同一企业**的其他项目提供一个读取会话存档的 HTTP 入口。
 > 私钥与 Secret 只留在部署机，消费方拿不到任何企微凭据。
+> 公网 Base URL：`https://zhiban.xrunda.com/archive-gateway`（Bearer token + 限流）。
 > 代码：[tools/archive-gateway/server.ts](../tools/archive-gateway/server.ts)（消息/媒体）与 [groups.ts](../tools/archive-gateway/groups.ts)（群目录）；
 > 单元测试：`node --test tests/archive-gateway*.test.ts`。
 
@@ -29,6 +30,8 @@
 | [tools/archive-gateway/errors.ts](../tools/archive-gateway/errors.ts) | 共用错误类型（只带状态码与稳定错误码） |
 | [deploy/systemd/zhiban-archive-gateway.service](../deploy/systemd/zhiban-archive-gateway.service) | systemd 单元（User=zhiban，只监听回环） |
 | [deploy/systemd/archive-gateway.env.example](../deploy/systemd/archive-gateway.env.example) | 配置模板（token 自己填） |
+| [deploy/nginx/archive-gateway.location.conf](../deploy/nginx/archive-gateway.location.conf) | 公网 HTTPS 入口（反代 + 限流 + 不记日志） |
+| [deploy/nginx/archive-gateway-limit.conf](../deploy/nginx/archive-gateway-limit.conf) | 限流 zone（http context） |
 
 网关复用现有 `zhiban-wecom` 的凭据与工具，**不复制第二份**：
 
@@ -45,7 +48,9 @@
 
 ## 3. API
 
-所有请求：`Authorization: Bearer <GATEWAY_TOKEN>`。以下免鉴权，供 Agent 先读文档再接服务：
+Base URL：`https://zhiban.xrunda.com/archive-gateway`（下文的 `/messages` 等都是相对路径）。
+
+数据接口需要 `Authorization: Bearer <GATEWAY_TOKEN>`。以下免鉴权，供 Agent 先读文档再接服务：
 
 - `GET /`：纯文本索引
 - `GET /agent.md`（别名 `/llms.txt`）：Agent 接入文档
@@ -139,6 +144,7 @@
 | 502 | `GROUP_API_ERROR` / `GROUP_TOKEN_FAILED` / `GROUP_API_UNREACHABLE` | 客户群接口失败 |
 | 503 | `GROUP_API_DISABLED` | 未配置客户联系凭据 |
 | 504 | `ARCHIVE_TIMEOUT` | 子进程超时（默认 30s） |
+| 503 | 无 JSON（nginx 页面） | 触发每 IP 限流；退避后重试 |
 
 日志只记 `seq / 条数 / 耗时 / sdkfileid 尾号 / 群 id 尾号`，**不记消息正文、群名、成员昵称，也不记 token**。
 
@@ -166,7 +172,13 @@ sudo install -o root -g root -m 0644 \
 sudo systemctl daemon-reload
 sudo systemctl enable --now zhiban-archive-gateway
 
-# 4. 冒烟：健康检查 + 只拉一条，避免 seq=0 一次拉太多
+# 4. 公网入口：nginx 反代 + 限流（把 location 片段放进 443 server 块）
+sudo install -m 0644 /opt/zhiban/app/deploy/nginx/archive-gateway-limit.conf \
+  /etc/nginx/conf.d/archive-gateway-limit.conf
+# 把 deploy/nginx/archive-gateway.location.conf 的内容插到 zhiban.xrunda.com 的 443 server 块
+sudo nginx -t && sudo systemctl reload nginx
+
+# 5. 冒烟：健康检查 + 只拉一条，避免 seq=0 一次拉太多
 curl -sS http://127.0.0.1:3090/health
 TOKEN=$(sudo awk -F= '/^GATEWAY_TOKEN=/{print $2}' /etc/zhiban/archive-gateway.env)
 curl -sS -H "Authorization: Bearer $TOKEN" \
@@ -178,27 +190,46 @@ curl -sS -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:3090/groups' | \
 > 注意：`/messages?seq=0&limit=1` 会触发一次真实拉取，输出里有明文消息，别贴到聊天/issue。
 > 冒烟时用 `jq '{nextSeq, count, types: [.messages[].msgtype]}'`，只看结构不看正文。
 
-## 5. 另一台 Linux 服务器怎么接入
+## 5. 接入方式
 
-**推荐：SSH 隧道**（网关保持只监听 127.0.0.1，不新增公网暴露面）。
+### A. 公网 HTTPS（推荐给本地 Agent）
 
-在另一台服务器上：
+Base URL：`https://zhiban.xrunda.com/archive-gateway`
 
 ```bash
-# 常驻隧道（建议用专用 key、systemd 或 autossh 托管）
+# 文档免鉴权，可直接读
+curl -sS https://zhiban.xrunda.com/archive-gateway/agent.md
+curl -sS https://zhiban.xrunda.com/archive-gateway/openapi.json
+
+# 数据接口带 token
+curl -sS -H "Authorization: Bearer $TOKEN" \
+  'https://zhiban.xrunda.com/archive-gateway/groups?since=0'
+```
+
+入口保护：
+
+- 网关自身仍只监听 `127.0.0.1`；公网入口只有 nginx 这一个点；
+- Bearer token（64 位十六进制）是数据接口的门；
+- 每 IP `10r/s`、burst 20 限流，防暴力猜 token；
+- `/archive-gateway/` 路径 **不记 access log**，避免 seq/sdkfileid 落盘；
+- 只允许 GET。
+
+如果调用方出口 IP 固定，可在 location 里加 `allow <IP>; deny all;` 再加一层。
+
+### B. SSH 隧道（运维 / 不想走公网）
+
+```bash
 ssh -N -L 3090:127.0.0.1:3090 ubuntu@43.167.159.74
 # 之后把网关地址当成 http://127.0.0.1:3090
 ```
 
-其他形态：
+路径与公网入口完全一致。**不要**把 `GATEWAY_HOST` 改成 `0.0.0.0` 绕开 nginx。
 
-| 形态 | 做法 | 前提 |
-|---|---|---|
-| 同一 VPC / 内网 | `GATEWAY_HOST=<内网 IP>`，安全组只放行另一台服务器 | 两台机器内网互通 |
-| Tailscale / WireGuard | 绑定虚拟网卡地址 + token | 两边都装 |
-| 公网 nginx | `location /archive/` + `allow <对方出口 IP>; deny all;` + TLS | 对方出口 IP 固定 |
+### 安全边界
 
-**不要**把 `GATEWAY_HOST` 改成 `0.0.0.0` 直接暴露。存档里是健康相关对话。
+- 公网入口意味着 token 泄漏 = 泄漏最近 5 天存档与群名/成员；token 不要进仓库、PR、聊天记录。
+- 轮换 token：改 `/etc/zhiban/archive-gateway.env` 的 `GATEWAY_TOKEN`，`systemctl restart zhiban-archive-gateway`。
+- 只读：网关没有任何写接口，也不能反向发企微消息。
 
 ## 6. 消费方实现
 
@@ -272,11 +303,13 @@ for (const group of list.groups) {
 
 - 本地：`node --test tests/archive-gateway.test.ts tests/archive-gateway-groups.test.ts` → 26 项通过
   （鉴权、参数校验、明文透传、媒体分片/截断/停滞、群目录翻页/首见时间/落盘/缓存/token 复用、Agent 文档/OpenAPI）。
-- ⏳ 待真机（部署后由项目负责人执行）：
-  1. `systemctl status zhiban-archive-gateway` active；
-  2. `GET /agent.md` 200 且内容含 `/messages`；`GET /openapi.json` 可解析且含 `/groups/{chatId}`；
-  3. `/health` 返回 `{"ok":true,"groups":true}`；未带 token 的 `/messages`、`/groups` 401；
-  4. `seq=0&limit=1` 返回真实 `nextSeq` 与一条消息结构（不贴正文）；
-  5. 用该消息里的 `sdkfileid` 拉一次媒体，校验字节数与消息里的 `filesize` 一致；
-  6. `/groups?since=昨天0点` 能列出新群；`/groups/{chatId}` 的 `name` 与企微后台一致；
-  7. 另一台服务器经 SSH 隧道调用成功。
+- 已真机验证（2026-12-14）：
+  1. `zhiban-archive-gateway` active，公网 `https://zhiban.xrunda.com/archive-gateway/health` → `{"ok":true,"groups":true}`；
+  2. 公网 `/agent.md` 200（`text/markdown`）、`/openapi.json` 200（`3.1.0`）；
+  3. 未带 token 的 `/messages` → 401；
+  4. `/groups` 首扫 8 个群；`/groups/{chatId}` 返回群名、群主、`createdAt`、成员；
+  5. `/messages?seq=650&limit=3` 返回真实 `nextSeq`（只核对结构，未记录正文）。
+- ⏳ 待验证：
+  1. 用真实 `sdkfileid` 拉一次媒体，校验字节数与消息里的 `filesize` 一致；
+  2. 消费方端到端跑通（本地 Agent 读 `/agent.md` → 拉消息 → 下载媒体）；
+  3. 跨天观察 `/groups?since=` 的新增群口径（首日存量群会一起出现）。
