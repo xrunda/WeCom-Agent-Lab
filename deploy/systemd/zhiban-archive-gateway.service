@@ -1,0 +1,29 @@
+# 会话存档只读网关。私钥与 Secret 不出机，只监听回环，供同企业其他项目经内网/隧道读取。
+# 部署位置：/etc/systemd/system/zhiban-archive-gateway.service
+# 配置与 token：/etc/zhiban/archive-gateway.env（root:zhiban 0640）
+# 说明见 docs/archive-gateway.md。
+[Unit]
+Description=Zhiban WeCom archive read-only gateway
+Documentation=file:/opt/zhiban/app/docs/archive-gateway.md
+After=network.target
+
+[Service]
+Type=simple
+User=zhiban
+Group=zhiban
+EnvironmentFile=/etc/zhiban/archive-gateway.env
+ExecStart=/usr/bin/node /opt/zhiban/app/tools/archive-gateway/server.ts
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+
+# 只读进程：不写任何目录，只需要能读 archive_dump、SDK、私钥与配置
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/zhiban/archive /opt/zhiban/bin /opt/zhiban/app
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
