@@ -24,12 +24,14 @@
  */
 import { execFile } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { GatewayError } from './errors.ts';
 import { GroupCatalog, type GroupCatalogPort } from './groups.ts';
+import { openApiJson } from './openapi.ts';
 
 export { GatewayError } from './errors.ts';
 
@@ -173,14 +175,34 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
+  sendText(res, status, 'application/json', JSON.stringify(body));
+}
+
+function sendText(res: ServerResponse, status: number, contentType: string, text: string): void {
   res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
+    'content-type': `${contentType}; charset=utf-8`,
     'cache-control': 'no-store',
     'content-length': Buffer.byteLength(text),
   });
   res.end(text);
 }
+
+/** Agent 文档与源码同目录；部署时一起拷贝 */
+const AGENT_DOC_URL = new URL('./agent-api.md', import.meta.url);
+let agentDocCache: string | undefined;
+
+async function readAgentDoc(): Promise<string> {
+  if (agentDocCache !== undefined) return agentDocCache;
+  agentDocCache = await readFile(AGENT_DOC_URL, 'utf8');
+  return agentDocCache;
+}
+
+const INDEX_TEXT =
+  'WeCom Archive Gateway\n' +
+  'Docs: /agent.md\n' +
+  'Docs alias: /llms.txt\n' +
+  'OpenAPI: /openapi.json\n' +
+  'Health: /health\n';
 
 function sendError(res: ServerResponse, error: unknown): void {
   if (error instanceof GatewayError) {
@@ -328,6 +350,19 @@ export function createGatewayServer(config: GatewayConfig): Server {
         return;
       }
 
+      // 文档与健康检查免鉴权：Agent 先读文档，再接服务
+      if (url.pathname === '/agent.md' || url.pathname === '/llms.txt') {
+        sendText(res, 200, 'text/markdown', await readAgentDoc());
+        return;
+      }
+      if (url.pathname === '/openapi.json') {
+        sendText(res, 200, 'application/json', openApiJson());
+        return;
+      }
+      if (url.pathname === '/') {
+        sendText(res, 200, 'text/plain', INDEX_TEXT);
+        return;
+      }
       if (url.pathname === '/health') {
         sendJson(res, 200, { ok: true, groups: groups?.enabled ?? false });
         return;

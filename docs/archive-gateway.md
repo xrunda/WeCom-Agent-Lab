@@ -24,6 +24,8 @@
 |---|---|
 | [tools/archive-gateway/server.ts](../tools/archive-gateway/server.ts) | 只读 HTTP 服务，串行调用 `archive_dump`，不落库、不缓存 |
 | [tools/archive-gateway/groups.ts](../tools/archive-gateway/groups.ts) | 客户群目录：定时扫 `groupchat/list`，按需拉 `groupchat/get`，firstSeenAt 落盘 |
+| [tools/archive-gateway/agent-api.md](../tools/archive-gateway/agent-api.md) | **给 Agent 的接入文档**，由服务在 `GET /agent.md`（别名 `/llms.txt`）返回 |
+| [tools/archive-gateway/openapi.ts](../tools/archive-gateway/openapi.ts) | OpenAPI 3.1 规范，由服务在 `GET /openapi.json` 返回 |
 | [tools/archive-gateway/errors.ts](../tools/archive-gateway/errors.ts) | 共用错误类型（只带状态码与稳定错误码） |
 | [deploy/systemd/zhiban-archive-gateway.service](../deploy/systemd/zhiban-archive-gateway.service) | systemd 单元（User=zhiban，只监听回环） |
 | [deploy/systemd/archive-gateway.env.example](../deploy/systemd/archive-gateway.env.example) | 配置模板（token 自己填） |
@@ -43,7 +45,12 @@
 
 ## 3. API
 
-所有请求：`Authorization: Bearer <GATEWAY_TOKEN>`。`/health` 除外。
+所有请求：`Authorization: Bearer <GATEWAY_TOKEN>`。以下免鉴权，供 Agent 先读文档再接服务：
+
+- `GET /`：纯文本索引
+- `GET /agent.md`（别名 `/llms.txt`）：Agent 接入文档
+- `GET /openapi.json`：OpenAPI 3.1 规范
+- `GET /health`：健康检查
 
 ### GET /health
 
@@ -263,12 +270,13 @@ for (const group of list.groups) {
 
 ## 8. 验收
 
-- 本地：`node --test tests/archive-gateway.test.ts tests/archive-gateway-groups.test.ts` → 25 项通过
-  （鉴权、参数校验、明文透传、媒体分片/截断/停滞、群目录翻页/首见时间/落盘/缓存/token 复用）。
+- 本地：`node --test tests/archive-gateway.test.ts tests/archive-gateway-groups.test.ts` → 26 项通过
+  （鉴权、参数校验、明文透传、媒体分片/截断/停滞、群目录翻页/首见时间/落盘/缓存/token 复用、Agent 文档/OpenAPI）。
 - ⏳ 待真机（部署后由项目负责人执行）：
   1. `systemctl status zhiban-archive-gateway` active；
-  2. `/health` 返回 `{"ok":true,"groups":true}`；未带 token 的 `/messages`、`/groups` 401；
-  3. `seq=0&limit=1` 返回真实 `nextSeq` 与一条消息结构（不贴正文）；
-  4. 用该消息里的 `sdkfileid` 拉一次媒体，校验字节数与消息里的 `filesize` 一致；
-  5. `/groups?since=昨天0点` 能列出新群；`/groups/{chatId}` 的 `name` 与企微后台一致；
-  6. 另一台服务器经 SSH 隧道调用成功。
+  2. `GET /agent.md` 200 且内容含 `/messages`；`GET /openapi.json` 可解析且含 `/groups/{chatId}`；
+  3. `/health` 返回 `{"ok":true,"groups":true}`；未带 token 的 `/messages`、`/groups` 401；
+  4. `seq=0&limit=1` 返回真实 `nextSeq` 与一条消息结构（不贴正文）；
+  5. 用该消息里的 `sdkfileid` 拉一次媒体，校验字节数与消息里的 `filesize` 一致；
+  6. `/groups?since=昨天0点` 能列出新群；`/groups/{chatId}` 的 `name` 与企微后台一致；
+  7. 另一台服务器经 SSH 隧道调用成功。

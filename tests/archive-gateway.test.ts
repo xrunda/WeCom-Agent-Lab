@@ -208,6 +208,43 @@ test('indexbuf 没有推进时不无限循环', async () => {
   }
 });
 
+test('Agent 文档、OpenAPI 与索引免鉴权可读', async () => {
+  const h = await start(async () => '{}');
+  try {
+    const doc = await fetch(`${h.base}/agent.md`);
+    assert.equal(doc.status, 200);
+    assert.match(doc.headers.get('content-type') ?? '', /text\/markdown/);
+    const text = await doc.text();
+    assert.match(text, /GET \/messages/);
+    assert.match(text, /GET \/groups/);
+    assert.match(text, /Authorization: Bearer/);
+
+    const alias = await fetch(`${h.base}/llms.txt`);
+    assert.equal(alias.status, 200);
+    assert.equal(await alias.text(), text);
+
+    const specRes = await fetch(`${h.base}/openapi.json`);
+    assert.equal(specRes.status, 200);
+    const spec = (await specRes.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+      components: { securitySchemes: Record<string, unknown> };
+    };
+    assert.equal(spec.openapi, '3.1.0');
+    assert.ok(spec.paths['/messages']);
+    assert.ok(spec.paths['/media']);
+    assert.ok(spec.paths['/groups']);
+    assert.ok(spec.paths['/groups/{chatId}']);
+    assert.ok(spec.components.securitySchemes['bearerAuth']);
+
+    const index = await fetch(`${h.base}/`);
+    assert.equal(index.status, 200);
+    assert.match(await index.text(), /\/agent.md/);
+  } finally {
+    await h.close();
+  }
+});
+
 test('/groups 需要鉴权；未配置客户群目录时返回 503', async () => {
   const h = await start(async () => '{}');
   try {
