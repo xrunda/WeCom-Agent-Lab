@@ -12,12 +12,16 @@ Type=simple
 User=zhiban
 Group=zhiban
 EnvironmentFile=/etc/zhiban/archive-gateway.env
+# 客户群目录（/groups）需要的 corpid + 客户联系 Secret；没有该文件时 /groups 返回 503
+EnvironmentFile=-/etc/zhiban/wecom-contact.env
 ExecStart=/usr/bin/node /opt/zhiban/app/tools/archive-gateway/server.ts
 Restart=always
 RestartSec=3
 TimeoutStopSec=10
 
-# 只读进程：不写任何目录，只需要能读 archive_dump、SDK、私钥与配置
+# 只读进程：唯一写入点是 firstSeenAt 状态文件（StateDirectory）
+StateDirectory=zhiban-archive-gateway
+StateDirectoryMode=0750
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

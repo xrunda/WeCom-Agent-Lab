@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 import {
   createGatewayServer,
+  GatewayError,
   parseDumpOutput,
   parseMediaChunk,
   type GatewayConfig,
@@ -56,7 +57,7 @@ test('/health 不需要鉴权，且不暴露路径与凭据', async () => {
   try {
     const res = await fetch(`${h.base}/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true });
+    assert.deepEqual(await res.json(), { ok: true, groups: false });
   } finally {
     await h.close();
   }
@@ -202,6 +203,88 @@ test('indexbuf 没有推进时不无限循环', async () => {
       .then((res) => res.arrayBuffer())
       .catch(() => undefined);
     assert.equal(calls, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('/groups 需要鉴权；未配置客户群目录时返回 503', async () => {
+  const h = await start(async () => '{}');
+  try {
+    const unauthorized = await fetch(`${h.base}/groups`);
+    assert.equal(unauthorized.status, 401);
+    const disabled = await fetch(`${h.base}/groups`, { headers: auth() });
+    assert.equal(disabled.status, 503);
+    assert.deepEqual(await disabled.json(), { error: 'GROUP_API_DISABLED' });
+  } finally {
+    await h.close();
+  }
+});
+
+test('/groups 返回快照并按 since 透传', async () => {
+  let received: number | undefined;
+  const h = await start(async () => '{}', {
+    groups: {
+      enabled: true,
+      snapshot: (since) => {
+        received = since;
+        return {
+          scannedAt: 999,
+          count: 1,
+          groups: [{ chatId: 'wrA', status: 0, firstSeenAt: 500, lastSeenAt: 900 }],
+        };
+      },
+      detail: async () => {
+        throw new Error('不应调用 detail');
+      },
+    },
+  });
+  try {
+    const res = await fetch(`${h.base}/groups?since=400`, { headers: auth() });
+    assert.equal(res.status, 200);
+    assert.equal(received, 400);
+    const body = (await res.json()) as { count: number };
+    assert.equal(body.count, 1);
+
+    const bad = await fetch(`${h.base}/groups?since=abc`, { headers: auth() });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(await bad.json(), { error: 'BAD_SINCE' });
+  } finally {
+    await h.close();
+  }
+});
+
+test('/groups/{chatId} 返回群详情；非法 id 原样返回 400', async () => {
+  const h = await start(async () => '{}', {
+    groups: {
+      enabled: true,
+      snapshot: () => ({ scannedAt: 0, count: 0, groups: [] }),
+      detail: async (chatId) => {
+        if (chatId === 'bad id') throw new GatewayError(400, 'BAD_CHAT_ID');
+        return {
+          chatId,
+          name: '测试群',
+          owner: 'LiGuang',
+          createdAt: 1_790_000_000_000,
+          firstSeenAt: 1_790_000_100_000,
+          members: [{ userId: 'wm1', name: '客户', isExternal: true }],
+          fetchedAt: 1_790_000_200_000,
+        };
+      },
+    },
+  });
+  try {
+    const ok = await fetch(`${h.base}/groups/wrA`, { headers: auth() });
+    assert.equal(ok.status, 200);
+    const detail = (await ok.json()) as { chatId: string; members: unknown[] };
+    assert.equal(detail.chatId, 'wrA');
+    assert.equal(detail.members.length, 1);
+
+    const bad = await fetch(`${h.base}/groups/${encodeURIComponent('bad id')}`, {
+      headers: auth(),
+    });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(await bad.json(), { error: 'BAD_CHAT_ID' });
   } finally {
     await h.close();
   }

@@ -28,6 +28,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { GatewayError } from './errors.ts';
+import { GroupCatalog, type GroupCatalogPort } from './groups.ts';
+
+export { GatewayError } from './errors.ts';
+
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 3090;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -55,6 +60,16 @@ export interface GatewayConfig {
   logger?: (line: string) => void;
   /** 测试注入：返回 archive_dump 的 stdout（参数不含 binaryPath） */
   run?: (args: string[]) => Promise<string>;
+  /** 客户群目录；缺省时 /groups 返回 503 */
+  groups?: GroupCatalogPort;
+  /** 由 main 构造 GroupCatalog 的凭据与落盘位置 */
+  group?: {
+    corpId: string;
+    contactSecret: string;
+    statePath: string;
+    scanIntervalMs?: number;
+    ownerUserIds?: string[];
+  };
 }
 
 interface DumpOutput {
@@ -67,18 +82,6 @@ interface MediaChunk {
   data: string;
   isFinish: boolean;
   nextIndexbuf: string;
-}
-
-/** 子进程超时 / 失败统一转成可返回给调用方的错误码，不泄漏路径与命令 */
-export class GatewayError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
 }
 
 export function parseDumpOutput(stdout: string): DumpOutput {
@@ -215,6 +218,7 @@ export function createGatewayServer(config: GatewayConfig): Server {
   const logger = config.logger ?? ((line: string) => console.log(line));
   const run = config.run ?? ((args: string[]) => execDump(config.binaryPath, args, timeoutMs));
   const serialize = createSerializer();
+  const groups = config.groups;
 
   const handleMessages = async (res: ServerResponse, url: URL): Promise<void> => {
     const seq = parseSafeInt(url.searchParams.get('seq') ?? '0', 0, Number.MAX_SAFE_INTEGER);
@@ -291,6 +295,30 @@ export function createGatewayServer(config: GatewayConfig): Server {
     }
   };
 
+  const handleGroups = (res: ServerResponse, url: URL): void => {
+    if (groups === undefined) throw new GatewayError(503, 'GROUP_API_DISABLED');
+    const rawSince = url.searchParams.get('since');
+    const since =
+      rawSince === null ? undefined : parseSafeInt(rawSince, 0, Number.MAX_SAFE_INTEGER);
+    if (rawSince !== null && since === undefined) throw new GatewayError(400, 'BAD_SINCE');
+    const snapshot = groups.snapshot(since);
+    logger(`groups since=${since ?? '-'} count=${snapshot.count} scannedAt=${snapshot.scannedAt}`);
+    sendJson(res, 200, snapshot);
+  };
+
+  const handleGroupDetail = async (res: ServerResponse, url: URL): Promise<void> => {
+    if (groups === undefined) throw new GatewayError(503, 'GROUP_API_DISABLED');
+    let chatId: string;
+    try {
+      chatId = decodeURIComponent(url.pathname.slice('/groups/'.length));
+    } catch {
+      throw new GatewayError(400, 'BAD_CHAT_ID');
+    }
+    const detail = await groups.detail(chatId);
+    logger(`group detail chat=${chatId.slice(-8)} members=${detail.members.length}`);
+    sendJson(res, 200, detail);
+  };
+
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://gateway.invalid');
@@ -301,7 +329,7 @@ export function createGatewayServer(config: GatewayConfig): Server {
       }
 
       if (url.pathname === '/health') {
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true, groups: groups?.enabled ?? false });
         return;
       }
 
@@ -316,6 +344,14 @@ export function createGatewayServer(config: GatewayConfig): Server {
       }
       if (url.pathname === '/media') {
         await handleMedia(res, url);
+        return;
+      }
+      if (url.pathname === '/groups') {
+        handleGroups(res, url);
+        return;
+      }
+      if (url.pathname.startsWith('/groups/')) {
+        await handleGroupDetail(res, url);
         return;
       }
       sendJson(res, 404, { error: 'NOT_FOUND' });
@@ -349,6 +385,22 @@ function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: num
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
+  const corpId = (env.WECOM_CORPID ?? '').trim();
+  const contactSecret = (env.WECOM_CONTACT_SECRET ?? '').trim();
+  const group =
+    corpId !== '' && contactSecret !== ''
+      ? {
+          corpId,
+          contactSecret,
+          statePath: (env.GROUP_STATE_FILE ?? '').trim() || './archive-gateway-groups.json',
+          scanIntervalMs: intEnv(env, 'GROUP_SCAN_INTERVAL_MS', 300_000, 60_000, 3_600_000),
+          ownerUserIds: (env.GROUP_OWNER_USERIDS ?? '')
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id !== ''),
+        }
+      : undefined;
+
   return {
     binaryPath: requiredEnv(env, 'ARCHIVE_BIN'),
     privateKeyPath: requiredEnv(env, 'ARCHIVE_KEY'),
@@ -359,20 +411,31 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): GatewayConf
     timeoutMs: intEnv(env, 'GATEWAY_TIMEOUT_MS', DEFAULT_TIMEOUT_MS, 1_000, 300_000),
     maxLimit: intEnv(env, 'GATEWAY_MAX_LIMIT', DEFAULT_MAX_LIMIT, 1, 1_000),
     maxMediaBytes: intEnv(env, 'GATEWAY_MAX_MEDIA_BYTES', DEFAULT_MAX_MEDIA_BYTES, 1_024, 2 * 1024 * 1024 * 1024),
+    group,
   };
 }
 
 function main(): void {
   const config = configFromEnv();
-  const server = createGatewayServer(config);
+  const groups =
+    config.group !== undefined
+      ? new GroupCatalog({
+          ...config.group,
+          logger: (line: string) => console.log(`[archive-gateway] ${line}`),
+        })
+      : undefined;
+  const server = createGatewayServer({ ...config, groups });
   const host = config.host ?? DEFAULT_HOST;
   const port = config.port ?? DEFAULT_PORT;
+  void groups?.start();
   server.listen(port, host, () => {
-    console.log(`[archive-gateway] listening on http://${host}:${port}（只读，无落库）`);
+    const suffix = groups?.enabled === true ? '，客户群目录已启用' : '';
+    console.log(`[archive-gateway] listening on http://${host}:${port}（只读，无落库${suffix}）`);
   });
 
   const stop = (signal: string): void => {
     console.log(`[archive-gateway] ${signal}，关闭中`);
+    groups?.stop();
     server.close(() => process.exit(0));
   };
   process.on('SIGTERM', () => stop('SIGTERM'));

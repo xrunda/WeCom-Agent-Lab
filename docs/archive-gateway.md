@@ -2,7 +2,8 @@
 
 > 给**同一企业**的其他项目提供一个读取会话存档的 HTTP 入口。
 > 私钥与 Secret 只留在部署机，消费方拿不到任何企微凭据。
-> 代码：[tools/archive-gateway/server.ts](../tools/archive-gateway/server.ts)；单元测试：`node --test tests/archive-gateway.test.ts`。
+> 代码：[tools/archive-gateway/server.ts](../tools/archive-gateway/server.ts)（消息/媒体）与 [groups.ts](../tools/archive-gateway/groups.ts)（群目录）；
+> 单元测试：`node --test tests/archive-gateway*.test.ts`。
 
 ## 1. 为什么不让另一个项目直连 SDK
 
@@ -14,11 +15,16 @@
 
 网关把这四件事收口到一台机器：消费方只需要一个 HTTP 地址和一个 token。
 
+另外，**存档只有消息流，没有「群目录」**：没有消息的群不会出现，消息里也只有 `roomid`、没有群名。
+所以网关额外提供了 `/groups`：用客户联系 API 列群、按需取群名/成员/创建时间，解决「每天新增了哪些群」。
+
 ## 2. 组件
 
 | 文件 | 作用 |
 |---|---|
 | [tools/archive-gateway/server.ts](../tools/archive-gateway/server.ts) | 只读 HTTP 服务，串行调用 `archive_dump`，不落库、不缓存 |
+| [tools/archive-gateway/groups.ts](../tools/archive-gateway/groups.ts) | 客户群目录：定时扫 `groupchat/list`，按需拉 `groupchat/get`，firstSeenAt 落盘 |
+| [tools/archive-gateway/errors.ts](../tools/archive-gateway/errors.ts) | 共用错误类型（只带状态码与稳定错误码） |
 | [deploy/systemd/zhiban-archive-gateway.service](../deploy/systemd/zhiban-archive-gateway.service) | systemd 单元（User=zhiban，只监听回环） |
 | [deploy/systemd/archive-gateway.env.example](../deploy/systemd/archive-gateway.env.example) | 配置模板（token 自己填） |
 
@@ -30,6 +36,9 @@
 /opt/zhiban/bin/libWeWorkFinanceSdk_C.so
 /etc/zhiban/archive/config.txt          # 第 1 行 corpid，第 2 行会话存档 Secret
 /etc/zhiban/archive/private_key.pem     # 与后台「消息加密公钥」配套
+
+# /groups 额外使用（客户联系，不是存档凭据）
+/etc/zhiban/wecom-contact.env           # WECOM_CORPID / WECOM_CONTACT_SECRET
 ```
 
 ## 3. API
@@ -39,8 +48,10 @@
 ### GET /health
 
 ```json
-{ "ok": true }
+{ "ok": true, "groups": true }
 ```
+
+`groups: false` 表示没配置客户联系凭据，`/groups` 会返回 503；存档接口不受影响。
 
 ### GET /messages?seq=&lt;游标&gt;&limit=&lt;1..1000&gt;
 
@@ -69,17 +80,60 @@
 - 默认单文件上限 100MB（`GATEWAY_MAX_MEDIA_BYTES`），超限会截断并断开连接；
 - 不支持 Range；大视频建议先看消息里的 `filesize` 再决定是否下载。
 
+### GET /groups?since=&lt;毫秒&gt;
+
+客户群目录快照。数据来自客户联系 API `externalcontact/groupchat/list`，网关每 5 分钟扫一次。
+
+```json
+{
+  "scannedAt": 1790000123000,
+  "count": 2,
+  "groups": [
+    { "chatId": "wr...", "status": 0, "firstSeenAt": 1790000000000, "lastSeenAt": 1790000123000 }
+  ]
+}
+```
+
+- `since`：只返回 **firstSeenAt** 晚于它的群（「昨天以来新增了哪些群」就传昨天 0 点）；
+- `firstSeenAt` 是**网关第一次在列表里看到这个群**的时间，轮询粒度 5 分钟，不是企微创建时间；
+- 未配置客户联系凭据时返回 `503 GROUP_API_DISABLED`，存档接口不受影响。
+
+### GET /groups/&lt;chatId&gt;
+
+单群详情（10 分钟缓存）：
+
+```json
+{
+  "chatId": "wr...",
+  "name": "客户群",
+  "owner": "LiGuang",
+  "createdAt": 1790000000000,
+  "firstSeenAt": 1790000000000,
+  "members": [
+    { "userId": "wm...", "name": "群昵称", "isExternal": true, "joinedAt": 1790000100000, "joinScene": 1 }
+  ],
+  "fetchedAt": 1790000200000
+}
+```
+
+- `createdAt` 来自企微 `create_time`（秒 → 毫秒）；
+- 外部成员优先用群昵称 `group_nickname`，内部成员用 `name`；
+- 群名与成员昵称是个人信息：只返回给带 token 的调用方，日志不记。
+- 客户群的 `chat_id` 与存档 `roomid` 在本项目真机上是同一个值；首次接入建议在目标群发一条消息核对一次。
+
 ### 错误
 
 | 状态 | `error` | 含义 |
 |---|---|---|
-| 400 | `BAD_SEQ` / `BAD_LIMIT` / `BAD_SDKFILEID` | 参数不合法 |
+| 400 | `BAD_SEQ` / `BAD_LIMIT` / `BAD_SDKFILEID` / `BAD_SINCE` / `BAD_CHAT_ID` | 参数不合法 |
 | 401 | `UNAUTHORIZED` | token 缺失或错误 |
 | 405 | `METHOD_NOT_ALLOWED` | 只接受 GET |
 | 502 | `ARCHIVE_EXEC_FAILED` / `ARCHIVE_BAD_OUTPUT` | 子进程失败或输出不是 JSON |
+| 502 | `GROUP_API_ERROR` / `GROUP_TOKEN_FAILED` / `GROUP_API_UNREACHABLE` | 客户群接口失败 |
+| 503 | `GROUP_API_DISABLED` | 未配置客户联系凭据 |
 | 504 | `ARCHIVE_TIMEOUT` | 子进程超时（默认 30s） |
 
-日志只记 `seq / 条数 / 耗时 / sdkfileid 尾号`，**不记消息正文，也不记 token**。
+日志只记 `seq / 条数 / 耗时 / sdkfileid 尾号 / 群 id 尾号`，**不记消息正文、群名、成员昵称，也不记 token**。
 
 ## 4. 部署（在知伴 VM 上）
 
@@ -91,12 +145,14 @@ sudo rsync -a /path/to/app/tools/ /opt/zhiban/app/tools/
 sudo rsync -a /path/to/app/docs/archive-gateway.md /opt/zhiban/app/docs/
 
 # 2. 配置：生成 token，写 env 文件（不要回显 token）
+#    /groups 还需要 /etc/zhiban/wecom-contact.env（WECOM_CORPID / WECOM_CONTACT_SECRET）；
+#    没有这个文件也能启动，只是 /groups 返回 503。
 sudo install -o root -g zhiban -m 0640 \
   /opt/zhiban/app/deploy/systemd/archive-gateway.env.example \
   /etc/zhiban/archive-gateway.env
 sudo sh -c 'printf "GATEWAY_TOKEN=%s\n" "$(openssl rand -hex 32)" >> /etc/zhiban/archive-gateway.env'
 
-# 3. systemd
+# 3. systemd（单元自带 StateDirectory=/var/lib/zhiban-archive-gateway，用于 firstSeenAt）
 sudo install -o root -g root -m 0644 \
   /opt/zhiban/app/deploy/systemd/zhiban-archive-gateway.service \
   /etc/systemd/system/zhiban-archive-gateway.service
@@ -108,6 +164,8 @@ curl -sS http://127.0.0.1:3090/health
 TOKEN=$(sudo awk -F= '/^GATEWAY_TOKEN=/{print $2}' /etc/zhiban/archive-gateway.env)
 curl -sS -H "Authorization: Bearer $TOKEN" \
   'http://127.0.0.1:3090/messages?seq=0&limit=1'
+curl -sS -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:3090/groups' | \
+  jq '{scannedAt, count, first: .groups[0]}'
 ```
 
 > 注意：`/messages?seq=0&limit=1` 会触发一次真实拉取，输出里有明文消息，别贴到聊天/issue。
@@ -162,6 +220,24 @@ async function poll() {
 setInterval(() => poll().catch((e) => console.error(e.message)), 5000);
 ```
 
+「昨天以来新增了哪些群」：
+
+```js
+const since = Date.now() - 24 * 3600 * 1000;
+const list = await (
+  await fetch(`${BASE}/groups?since=${since}`, { headers: { authorization: `Bearer ${TOKEN}` } })
+).json();
+
+for (const group of list.groups) {
+  const detail = await (
+    await fetch(`${BASE}/groups/${encodeURIComponent(group.chatId)}`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    })
+  ).json();
+  // detail.name / detail.createdAt / detail.owner / detail.members
+}
+```
+
 要点：
 
 1. **先落库再推进 seq**：先处理完消息，再持久化 `nextSeq`，否则崩溃会丢消息；
@@ -180,13 +256,19 @@ setInterval(() => poll().catch((e) => console.error(e.message)), 5000);
 | 平台 | 依赖 Linux x86_64 的 `libWeWorkFinanceSdk_C.so`，只能在部署机上跑 |
 | 读不到 | 机器人自己的聊天记录、5 天前历史、未开启存档/未同意的会话 |
 | Token | 当前是单一共享 token；要按消费方隔离需扩展（可在 env 里放多个，按 header 匹配） |
+| 群目录范围 | 按客户联系应用的「可调用范围」返回；与存档开启范围是两套配置，可能不一致 |
+| 新群发现 | 群列出来即算发现；但**存档里要等到该群有存档范围内的成员发言**才会有消息 |
+| 新增时间 | `firstSeenAt` 是网关首见时间（5 分钟粒度）；`createdAt` 才是企微 `create_time` |
+| 群名/成员 | 属个人信息，只给带 token 的调用方；网关日志不记 |
 
 ## 8. 验收
 
-- 本地：`node --test tests/archive-gateway.test.ts` → 13 项通过（鉴权、参数校验、明文透传、媒体分片/截断/停滞、非 JSON 输出）。
+- 本地：`node --test tests/archive-gateway.test.ts tests/archive-gateway-groups.test.ts` → 25 项通过
+  （鉴权、参数校验、明文透传、媒体分片/截断/停滞、群目录翻页/首见时间/落盘/缓存/token 复用）。
 - ⏳ 待真机（部署后由项目负责人执行）：
   1. `systemctl status zhiban-archive-gateway` active；
-  2. `/health` 200，未带 token 的 `/messages` 401；
+  2. `/health` 返回 `{"ok":true,"groups":true}`；未带 token 的 `/messages`、`/groups` 401；
   3. `seq=0&limit=1` 返回真实 `nextSeq` 与一条消息结构（不贴正文）；
   4. 用该消息里的 `sdkfileid` 拉一次媒体，校验字节数与消息里的 `filesize` 一致；
-  5. 另一台服务器经 SSH 隧道调用成功。
+  5. `/groups?since=昨天0点` 能列出新群；`/groups/{chatId}` 的 `name` 与企微后台一致；
+  6. 另一台服务器经 SSH 隧道调用成功。
