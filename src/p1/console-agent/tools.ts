@@ -71,6 +71,7 @@ export interface ConsoleAgentExternalContact {
   externalUserId: string;
   name?: string;
   remark?: string;
+  avatar?: string;
 }
 
 export type ConsoleAgentExternalContactsResult =
@@ -104,7 +105,7 @@ export interface ConsoleAgentToolErrorResult {
 
 type Validation<T> = { ok: true; value: T } | { ok: false; message: string };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -141,7 +142,7 @@ function optionalLimit(value: unknown, fallback = 20): Validation<number> {
   return { ok: true, value };
 }
 
-function requireText(value: unknown, field: string, max: number): Validation<string> {
+export function requireText(value: unknown, field: string, max: number): Validation<string> {
   if (typeof value !== 'string') return { ok: false, message: `${field} 必须是非空字符串` };
   const trimmed = value.trim();
   if (trimmed === '') return { ok: false, message: `${field} 不能为空` };
@@ -161,7 +162,7 @@ function auditActor(turn: ConsoleAgentToolTurn): ConsoleAgentAuditEvent['actor']
   };
 }
 
-function recordAudit(
+export function recordAudit(
   deps: ConsoleAgentToolDeps,
   turn: ConsoleAgentToolTurn,
   toolName: string,
@@ -181,7 +182,7 @@ function recordAudit(
   });
 }
 
-function fail(
+export function fail(
   deps: ConsoleAgentToolDeps,
   turn: ConsoleAgentToolTurn,
   toolName: string,
@@ -197,7 +198,7 @@ function fail(
   return errorResult(code, message);
 }
 
-function ok<T extends Record<string, unknown>>(
+export function ok<T extends Record<string, unknown>>(
   deps: ConsoleAgentToolDeps,
   turn: ConsoleAgentToolTurn,
   toolName: string,
@@ -215,13 +216,13 @@ function ok<T extends Record<string, unknown>>(
   return result;
 }
 
-function resolveTurn(deps: ConsoleAgentToolDeps, exec: { agent?: { id: string } }): ConsoleAgentToolTurn {
+export function resolveTurn(deps: ConsoleAgentToolDeps, exec: { agent?: { id: string } }): ConsoleAgentToolTurn {
   const sessionId = exec.agent?.id;
   if (!sessionId) throw new Error('NO_ACTIVE_ADMIN_TURN');
   return deps.runtime.requireActiveTurn(sessionId);
 }
 
-function checkPermission(
+export function checkPermission(
   deps: ConsoleAgentToolDeps,
   turn: ConsoleAgentToolTurn,
   toolName: string,
@@ -244,7 +245,7 @@ function likeMatch(haystack: string | undefined, needle: string | undefined): bo
   return (haystack ?? '').toLowerCase().includes(needle.toLowerCase());
 }
 
-function errorSchema(): Record<string, unknown> {
+export function errorSchema(): Record<string, unknown> {
   return {
     type: 'object',
     properties: {
@@ -256,7 +257,7 @@ function errorSchema(): Record<string, unknown> {
   };
 }
 
-function renderJson(_args: unknown, value: unknown): Array<{ type: 'text'; text: string }> {
+export function renderJson(_args: unknown, value: unknown): Array<{ type: 'text'; text: string }> {
   const record = isRecord(value) ? value : {};
   if (isRecord(record.error)) {
     const code = typeof record.error.code === 'string' ? record.error.code : 'ERROR';
@@ -386,7 +387,7 @@ export const CONSOLE_AGENT_TOOL_NAMES = [
   'console_scan_service_groups',
 ] as const;
 
-function tail(id: string | undefined | null): string {
+export function tail(id: string | undefined | null): string {
   if (!id) return '-';
   return id.length <= 6 ? id : `…${id.slice(-6)}`;
 }
