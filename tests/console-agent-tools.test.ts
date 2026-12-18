@@ -219,12 +219,28 @@ test('工具注册清单、schema 与 output 完整', () => {
     h.tools.map((tool) => tool.name).sort(),
     [...CONSOLE_AGENT_TOOL_NAMES].sort(),
   );
+  const assertNoTypeArrays = (toolName: string, node: unknown, seen = new Set<unknown>()): void => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) assertNoTypeArrays(toolName, item, seen);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    assert.equal(
+      Array.isArray(record.type),
+      false,
+      `${toolName} output schema 不能使用 DSH 不支持的 type 数组`,
+    );
+    for (const value of Object.values(record)) assertNoTypeArrays(toolName, value, seen);
+  };
   for (const tool of h.tools) {
     assert.ok(tool.description.length > 10);
     assert.equal((tool.parameters as { type?: string }).type, 'object');
     assert.ok(tool.output.schema);
     assert.equal(typeof tool.output.render, 'function');
     assert.ok(tool.timeoutMs && tool.timeoutMs >= 3_000 && tool.timeoutMs <= 8_000);
+    assertNoTypeArrays(tool.name, tool.output.schema);
   }
 });
 
