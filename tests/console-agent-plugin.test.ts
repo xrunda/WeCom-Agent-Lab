@@ -65,6 +65,7 @@ function harness(options: {
   const cleanups: Array<() => void | Promise<void>> = [];
   const effects: Array<Promise<void>> = [];
   const logs: string[] = [];
+  const tools: unknown[] = [];
 
   const ctx = {
     logger: {
@@ -96,7 +97,9 @@ function harness(options: {
       },
     },
     tools: {
-      register: () => undefined,
+      register: (definition: unknown) => {
+        tools.push(definition);
+      },
     },
     sessionController: {
       async create(request: { sessionId?: string; cwd: string; agentPreset?: string }) {
@@ -132,6 +135,7 @@ function harness(options: {
     prompts,
     cleanups,
     logs,
+    tools,
     ready: Promise.all(effects).then(() => undefined),
     dispatch(sessionId: string, event: unknown): void {
       for (const listener of listeners) listener({ header: { id: sessionId } }, event);
@@ -170,8 +174,17 @@ test('装配：打开领域、提供 zhibanConsoleAgent、无 Secret 配置；cl
     assert.equal(typeof api.reset, 'function');
     assert.ok(api.toolRuntime);
     assert.ok(h.logs.some((line) => line.includes('zhibanConsoleAgent')));
+    assert.deepEqual(
+      h.tools.map((tool) => (tool as { name: string }).name).sort(),
+      [
+        'console_get_patient',
+        'console_list_service_groups',
+        'console_scan_service_groups',
+        'console_search_external_contacts',
+        'console_search_patients',
+      ],
+    );
 
-    // 无工具注册属于本 issue 范围（OPS-02 接入）
     for (const cleanup of h.cleanups) await cleanup();
     assert.equal(h.domain.closed, true);
   } finally {

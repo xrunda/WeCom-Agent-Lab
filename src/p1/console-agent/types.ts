@@ -165,3 +165,17 @@ export interface ConsoleAgentApi {
   /** 工具处理器（OPS-02/03）通过它取本轮上下文 */
   toolRuntime?: ConsoleAgentToolRuntime;
 }
+
+/** 管理 Agent 控制台审计事件（zhibanConsoleAudit.append 的入参） */
+export interface ConsoleAgentAuditEvent {
+  tenantId: string;
+  actor: { accountId: string; displayName: string; role: string };
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  detail?: Record<string, unknown>;
+}
+
+export interface ConsoleAgentAuditSink {
+  append(event: ConsoleAgentAuditEvent): void;
+}
