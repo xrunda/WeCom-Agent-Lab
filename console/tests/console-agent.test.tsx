@@ -21,6 +21,7 @@ vi.mock('../src/mock/console-agent.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/mock/console-agent.ts')>();
   return {
     ...actual,
+    sendConsoleAgentMessage: vi.fn(actual.sendConsoleAgentMessage),
     confirmConsoleAgentAction: vi.fn(actual.confirmConsoleAgentAction),
     cancelConsoleAgentAction: vi.fn(actual.cancelConsoleAgentAction),
   };
@@ -64,6 +65,7 @@ beforeEach(() => {
   resetGroupsMock();
   resetAdvisorsMock();
   resetConsoleAgentMock();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -74,9 +76,7 @@ describe('运营助手侧栏基础交互', () => {
   it('打开侧栏显示空状态；发送普通消息后显示回复；关闭再打开保留消息', async () => {
     await renderPatients();
     const input = await openAssistant();
-    expect(
-      await screen.findByText(/还没有对话。可以让我查询患者/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('还没有对话')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /发送/ })).toBeDisabled();
     expect(input).toBeInTheDocument();
 
@@ -171,6 +171,104 @@ describe('运营助手侧栏基础交互', () => {
     expect(
       screen.getByText(/演示模式：已收到「先来一条正常消息」/),
     ).toBeInTheDocument();
+  });
+});
+
+describe('能力边界引导', () => {
+  it('空状态展示三组能力、示例问法与暂不支持边界，并常驻简短提示', async () => {
+    await renderPatients();
+    await openAssistant();
+
+    expect(await screen.findByText('还没有对话')).toBeInTheDocument();
+    expect(screen.getByText('查询')).toBeInTheDocument();
+    expect(screen.getByText('办理')).toBeInTheDocument();
+    expect(screen.getByText('其他')).toBeInTheDocument();
+    expect(
+      screen.getByText('都会先弹出确认卡，不会直接执行'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /查一下叫「雁过留声」的患者/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /把我的微信客户「张阿姨」设为客户/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /立即扫描客户群/ })).toBeInTheDocument();
+    expect(screen.getByText(/暂不支持：医疗建议/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/当前支持查询患者、服务群、微信客户/),
+    ).toBeInTheDocument();
+  });
+
+  it('点击示例只填入输入框并聚焦，不自动发送', async () => {
+    await renderPatients();
+    const input = await openAssistant();
+    vi.mocked(consoleAgentMock.sendConsoleAgentMessage).mockClear();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /立即扫描客户群/ }),
+    );
+    await waitFor(() => {
+      expect((screen.getByLabelText('运营助手输入框') as HTMLTextAreaElement).value).toBe(
+        '立即扫描客户群',
+      );
+    });
+    expect(consoleAgentMock.sendConsoleAgentMessage).not.toHaveBeenCalled();
+    expect(screen.queryByText(/演示模式/)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+  });
+
+  it('打开患者详情后，placeholder 与示例使用当前患者', async () => {
+    await renderPatients();
+    fireEvent.click(await screen.findByText('刘先生'));
+    await screen.findByRole('tab', { name: '记忆' });
+    await openAssistant();
+
+    expect(screen.getByLabelText('运营助手输入框')).toHaveAttribute(
+      'placeholder',
+      '输入消息，例如：把「刘先生」移出客户 Agent',
+    );
+    expect(
+      screen.getByRole('button', { name: /把「刘先生」移出客户 Agent/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /查一下「刘先生」的患者/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /看看「刘先生」的档案摘要/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('能力说明弹窗可打开、选择示例并关闭', async () => {
+    await renderPatients();
+    await openAssistant();
+
+    fireEvent.click(screen.getByRole('button', { name: '能力说明' }));
+    const modalTitle = await screen.findByText('运营助手能力说明');
+    const dialog = modalTitle.closest('.ant-modal') as HTMLElement | null;
+    expect(dialog).not.toBeNull();
+    expect(within(dialog!).getByText(/暂不支持：医疗建议/)).toBeInTheDocument();
+    expect(within(dialog!).getByText('都会先弹出确认卡，不会直接执行')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog!).getByRole('button', { name: /立即扫描客户群/ }));
+    await waitFor(() => {
+      expect((screen.getByLabelText('运营助手输入框') as HTMLTextAreaElement).value).toBe(
+        '立即扫描客户群',
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('运营助手能力说明')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '能力说明' }));
+    const modalTitle2 = await screen.findByText('运营助手能力说明');
+    const dialog2 = modalTitle2.closest('.ant-modal') as HTMLElement | null;
+    expect(dialog2).not.toBeNull();
+    fireEvent.click(within(dialog2!).getByRole('button', { name: '知道了' }));
+    await waitFor(() => {
+      expect(screen.queryByText('运营助手能力说明')).not.toBeInTheDocument();
+    });
   });
 });
 

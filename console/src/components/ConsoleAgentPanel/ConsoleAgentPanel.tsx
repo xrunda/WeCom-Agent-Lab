@@ -4,13 +4,14 @@
  * 仅负责聊天 UI、待确认操作卡片和确认/取消交互；对话、权限、执行与审计由
  * 后端 zhiban-console-agent 插件完成。支持 mock 模式端到端演示。
  */
-import { RobotOutlined, SendOutlined } from '@ant-design/icons';
+import { QuestionCircleOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
   Button,
   Drawer,
   Input,
+  Modal,
   Space,
   Spin,
   Tag,
@@ -29,6 +30,13 @@ import {
   type ConsoleAgentPendingAction,
   type ConsoleAgentTurnResult,
 } from '../../mock/console-agent.ts';
+import {
+  buildConsoleAgentCapabilityGroups,
+  buildConsoleAgentInputPlaceholder,
+  CONSOLE_AGENT_SHORT_HINT,
+  CONSOLE_AGENT_UNSUPPORTED_BOUNDARY,
+  type ConsoleAgentCapabilityGroup,
+} from './capabilities.ts';
 import './console-agent.css';
 
 const { Text } = Typography;
@@ -132,6 +140,46 @@ function statusMessageOf(result: ConsoleAgentTurnResult): string {
   }
 }
 
+function CapabilityGuide({
+  groups,
+  onPickExample,
+}: {
+  groups: ConsoleAgentCapabilityGroup[];
+  onPickExample: (text: string) => void;
+}) {
+  return (
+    <div className="console-agent-capability-guide">
+      <div className="console-agent-cap-groups">
+        {groups.map((group) => (
+          <div className="console-agent-cap-group" key={group.id}>
+            <div className="console-agent-cap-group-head">
+              <span className="console-agent-cap-group-title">{group.title}</span>
+              {group.note ? <span className="console-agent-cap-group-note">{group.note}</span> : null}
+            </div>
+            <div className="console-agent-cap-examples">
+              {group.examples.map((example) => (
+                <button
+                  key={`${group.id}-${example.label}`}
+                  type="button"
+                  className="console-agent-cap-example"
+                  aria-label={`示例：${example.text}`}
+                  onClick={() => onPickExample(example.text)}
+                >
+                  <span className="console-agent-cap-example-label">{example.label}</span>
+                  <span className="console-agent-cap-example-text">{example.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="console-agent-boundary" role="note">
+        {CONSOLE_AGENT_UNSUPPORTED_BOUNDARY}
+      </div>
+    </div>
+  );
+}
+
 export function ConsoleAgentPanel({
   open,
   onClose,
@@ -146,12 +194,28 @@ export function ConsoleAgentPanel({
   const [sending, setSending] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<TextAreaRef>(null);
   const inFlightRef = useRef(new Set<string>());
   const historyRequestedRef = useRef(false);
   const mountedRef = useRef(true);
+
+  const capabilityGroups = useMemo(
+    () => buildConsoleAgentCapabilityGroups(pageContext),
+    [pageContext],
+  );
+  const inputPlaceholder = useMemo(
+    () => buildConsoleAgentInputPlaceholder(pageContext),
+    [pageContext],
+  );
+
+  const pickExample = useCallback((text: string) => {
+    setInput(text);
+    setHelpOpen(false);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -436,6 +500,17 @@ export function ConsoleAgentPanel({
           运营助手
         </Space>
       }
+      extra={
+        <Button
+          type="text"
+          size="small"
+          icon={<QuestionCircleOutlined />}
+          onClick={() => setHelpOpen(true)}
+          aria-label="能力说明"
+        >
+          能力说明
+        </Button>
+      }
       rootClassName="console-agent-drawer"
       destroyOnHidden={false}
     >
@@ -458,7 +533,11 @@ export function ConsoleAgentPanel({
             </div>
           ) : items.length === 0 && !sending ? (
             <div className="console-agent-empty">
-              还没有对话。可以让我查询患者、服务群，或执行移出客户 Agent 等操作。
+              <div className="console-agent-empty-head">还没有对话</div>
+              <div className="console-agent-empty-hint">
+                我可以帮你处理这些事，点击示例可直接填入输入框：
+              </div>
+              <CapabilityGuide groups={capabilityGroups} onPickExample={pickExample} />
             </div>
           ) : null}
           {items.map((item) => (
@@ -484,6 +563,7 @@ export function ConsoleAgentPanel({
             </div>
           ) : null}
         </div>
+        <div className="console-agent-hint">{CONSOLE_AGENT_SHORT_HINT}</div>
         <div className="console-agent-input">
           <Input.TextArea
             ref={inputRef}
@@ -495,7 +575,7 @@ export function ConsoleAgentPanel({
                 void send();
               }
             }}
-            placeholder="输入消息，例如：把雁过留声移出客户 Agent"
+            placeholder={inputPlaceholder}
             aria-label="运营助手输入框"
             autoSize={{ minRows: 1, maxRows: 4 }}
             maxLength={2000}
@@ -512,6 +592,25 @@ export function ConsoleAgentPanel({
           </Button>
         </div>
       </div>
+      <Modal
+        open={helpOpen}
+        onCancel={() => setHelpOpen(false)}
+        title="运营助手能力说明"
+        width={440}
+        destroyOnHidden
+        footer={
+          <Button type="primary" onClick={() => setHelpOpen(false)}>
+            知道了
+          </Button>
+        }
+      >
+        <div className="console-agent-help">
+          <div className="console-agent-help-intro">
+            运营助手是控制台里的运营入口，只做下面这些事；办理类操作都会先弹出确认卡，不会直接执行。
+          </div>
+          <CapabilityGuide groups={capabilityGroups} onPickExample={pickExample} />
+        </div>
+      </Modal>
     </Drawer>
   );
 }
