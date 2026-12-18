@@ -26,6 +26,7 @@ describe('llms.txt', () => {
     expect(text).toContain(`${PLAN.seats} 个顾问席位`);
     expect(text).toContain('参考价');
     expect(text).toContain(`${PLAN.archiveFee} 元 / 人 / 年`);
+    expect(text).toContain(`${PLAN.extraSeatFee} 元 / 席位 / 月`);
     expect(text).toContain('付给企业微信');
   });
 

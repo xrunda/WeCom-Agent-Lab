@@ -13,7 +13,7 @@ const FACTS = [
   },
   {
     key: '价格',
-    text: `¥${PLAN.priceLabel} / 月 · 含 ${PLAN.seats} 个顾问席位（参考价）；企微存档 ${PLAN.archiveFee} 元 / 人 / 年另付给企业微信，${PLAN.seats} 位约 ${ARCHIVE_EXAMPLE_TOTAL} 元 / 年。`,
+    text: `¥${PLAN.priceLabel} / 月 · 含 ${PLAN.seats} 个顾问席位（参考价）；超出按 ${PLAN.extraSeatFee} 元 / 席位 / 月加购；企微存档 ${PLAN.archiveFee} 元 / 人 / 年另付给企业微信，${PLAN.seats} 位约 ${ARCHIVE_EXAMPLE_TOTAL} 元 / 年。`,
   },
   {
     key: '边界',
