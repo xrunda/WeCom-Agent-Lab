@@ -15,6 +15,7 @@ import type { DshConsoleContext } from '../plugins/zhiban-console/index.ts';
 import { CaptchaService } from '../src/p1/captcha.ts';
 import { resolvePdfFont } from '../plugins/zhiban-console/pdf.ts';
 import type { EvidenceDraftSource } from '../src/p1/evidence.ts';
+import { permissionsFor } from '../src/p1/console-types.ts';
 import { GuardService } from '../src/p1/guard.ts';
 import type {
   GuardAlertRecord,
@@ -3325,4 +3326,483 @@ test('微信客户：列出当前企微账号的外部联系人，可批量设�
     cookie: viewer.cookie,
   });
   assert.equal(deniedCancel.status, 403);
+});
+
+
+// ---------- OPS-M1 / #324：管理 Agent HTTP 接口与审计接线 ----------
+
+interface AgentCall {
+  method: string;
+  input: Record<string, unknown>;
+}
+
+function fakeConsoleAgent(overrides: Record<string, unknown> = {}) {
+  const calls: AgentCall[] = [];
+  const api = {
+    async sendMessage(input: Record<string, unknown>) {
+      calls.push({ method: 'sendMessage', input });
+      return {
+        sessionId: 'sess_admin_1',
+        status: 'completed',
+        reply: '好的',
+        pendingActions: [],
+      };
+    },
+    async history(input: Record<string, unknown>) {
+      calls.push({ method: 'history', input });
+      return [{ id: 'msg_1', role: 'user', text: 'hi', at: 1 }];
+    },
+    async reset(input: Record<string, unknown>) {
+      calls.push({ method: 'reset', input });
+      return undefined;
+    },
+    async confirmAction(input: Record<string, unknown>) {
+      calls.push({ method: 'confirmAction', input });
+      return {
+        ok: true,
+        actionId: String(input.actionId),
+        status: 'confirmed',
+        message: '已执行',
+      };
+    },
+    async cancelAction(input: Record<string, unknown>) {
+      calls.push({ method: 'cancelAction', input });
+      return {
+        ok: true,
+        actionId: String(input.actionId),
+        status: 'cancelled',
+        message: '已保留',
+      };
+    },
+    ...overrides,
+  };
+  return { api, calls };
+}
+
+async function bindAdminWecom(
+  call: (method: string, path: string, options?: Record<string, unknown>) => Promise<FakeWebResponse>,
+  cookie: string,
+): Promise<{ id: string; displayName: string }> {
+  const accounts = (await call('GET', '/zhiban/api/accounts', { cookie })).json() as {
+    items: Array<{ id: string; username: string; displayName: string }>;
+  };
+  const admin = accounts.items.find((item) => item.username === 'admin');
+  assert.ok(admin);
+  const bound = await call('PATCH', `/zhiban/api/accounts/${admin.id}`, {
+    cookie,
+    body: { wecomUserId: 'LiGuang' },
+  });
+  assert.equal(bound.status, 200);
+  return { id: admin.id, displayName: admin.displayName };
+}
+
+test('console-agent 接口：鉴权、actor 投影、5 个路由的成功响应与权限', async () => {
+  const fake = fakeConsoleAgent();
+  const { ctx, call } = await start({}, (ctx) => {
+    ctx.provide('zhibanConsoleAgent', fake.api);
+  });
+
+  // 未登录 401
+  for (const [method, path] of [
+    ['POST', '/zhiban/api/console-agent/chat'],
+    ['GET', '/zhiban/api/console-agent/history'],
+    ['POST', '/zhiban/api/console-agent/actions/act_1/confirm'],
+    ['POST', '/zhiban/api/console-agent/actions/act_1/cancel'],
+    ['POST', '/zhiban/api/console-agent/reset'],
+  ] as const) {
+    const res = await call(method, path, method === 'POST' ? { body: { text: 'hi' } } : {});
+    assert.equal(res.status, 401, `${method} ${path}`);
+  }
+
+  const admin = await login(call, 'admin', ADMIN_PASSWORD);
+  const adminAccount = await bindAdminWecom(call, admin.cookie);
+
+  const chat = await call('POST', '/zhiban/api/console-agent/chat', {
+    cookie: admin.cookie,
+    body: {
+      text: '  把雁过留声移出客户 Agent  ',
+      pageContext: { path: '/patients', patientId: 'pat_1', patientName: '雁过留声' },
+    },
+  });
+  assert.equal(chat.status, 200);
+  assert.deepEqual(chat.json(), {
+    sessionId: 'sess_admin_1',
+    status: 'completed',
+    reply: '好的',
+    pendingActions: [],
+  });
+  assert.equal(fake.calls[0]!.method, 'sendMessage');
+  assert.deepEqual(fake.calls[0]!.input, {
+    actor: {
+      tenantId: 'tn_test',
+      accountId: adminAccount.id,
+      displayName: adminAccount.displayName,
+      role: 'admin',
+      permissions: permissionsFor('admin'),
+      wecomUserId: 'LiGuang',
+    },
+    text: '把雁过留声移出客户 Agent',
+    pageContext: { path: '/patients', patientId: 'pat_1', patientName: '雁过留声' },
+  });
+
+  const history = await call('GET', '/zhiban/api/console-agent/history', {
+    cookie: admin.cookie,
+  });
+  assert.equal(history.status, 200);
+  assert.deepEqual(history.json(), {
+    items: [{ id: 'msg_1', role: 'user', text: 'hi', at: 1 }],
+  });
+  assert.equal(fake.calls[1]!.method, 'history');
+  assert.equal('limit' in fake.calls[1]!.input, false);
+
+  const history10 = await call('GET', '/zhiban/api/console-agent/history?limit=10', {
+    cookie: admin.cookie,
+  });
+  assert.equal(history10.status, 200);
+  assert.equal(fake.calls[2]!.input.limit, 10);
+
+  const confirm = await call('POST', '/zhiban/api/console-agent/actions/act_1/confirm', {
+    cookie: admin.cookie,
+  });
+  assert.equal(confirm.status, 200);
+  assert.deepEqual(confirm.json(), {
+    ok: true,
+    actionId: 'act_1',
+    status: 'confirmed',
+    message: '已执行',
+  });
+  assert.equal(fake.calls[3]!.method, 'confirmAction');
+  assert.equal(fake.calls[3]!.input.actionId, 'act_1');
+
+  const cancel = await call('POST', '/zhiban/api/console-agent/actions/act_2/cancel', {
+    cookie: admin.cookie,
+  });
+  assert.equal(cancel.status, 200);
+  assert.deepEqual(cancel.json(), {
+    ok: true,
+    actionId: 'act_2',
+    status: 'cancelled',
+    message: '已保留',
+  });
+
+  const reset = await call('POST', '/zhiban/api/console-agent/reset', {
+    cookie: admin.cookie,
+    body: {},
+  });
+  assert.equal(reset.status, 200);
+  assert.deepEqual(reset.json(), { ok: true });
+  assert.equal(fake.calls[5]!.method, 'reset');
+
+  // 复位写审计 console_agent.reset
+  const resetAudit = await call('GET', '/zhiban/api/audit?action=console_agent.reset', {
+    cookie: admin.cookie,
+  });
+  assert.equal(resetAudit.status, 200);
+  assert.equal((resetAudit.json() as { total: number }).total, 1);
+
+  // 只读账号：chat/history/reset 允许；confirm/cancel 403
+  const created = await call('POST', '/zhiban/api/accounts', {
+    cookie: admin.cookie,
+    body: {
+      username: 'viewer.agent',
+      displayName: '只读小王',
+      role: 'viewer',
+      password: 'ViewerPass456',
+    },
+  });
+  assert.equal(created.status, 201);
+  const viewer = await login(call, 'viewer.agent', 'ViewerPass456');
+  const viewerChat = await call('POST', '/zhiban/api/console-agent/chat', {
+    cookie: viewer.cookie,
+    body: { text: '查询患者' },
+  });
+  assert.equal(viewerChat.status, 200);
+  const viewerInput = fake.calls.at(-1)!.input as { actor: Record<string, unknown> };
+  assert.equal(viewerInput.actor.role, 'viewer');
+  assert.deepEqual(viewerInput.actor.permissions, permissionsFor('viewer'));
+  assert.equal('wecomUserId' in viewerInput.actor, false);
+  assert.equal('pageContext' in fake.calls.at(-1)!.input, false);
+
+  const viewerHistory = await call('GET', '/zhiban/api/console-agent/history', {
+    cookie: viewer.cookie,
+  });
+  assert.equal(viewerHistory.status, 200);
+  const viewerReset = await call('POST', '/zhiban/api/console-agent/reset', {
+    cookie: viewer.cookie,
+    body: {},
+  });
+  assert.equal(viewerReset.status, 200);
+
+  const countBefore = fake.calls.length;
+  const viewerConfirm = await call('POST', '/zhiban/api/console-agent/actions/act_1/confirm', {
+    cookie: viewer.cookie,
+  });
+  assert.equal(viewerConfirm.status, 403);
+  const viewerCancel = await call('POST', '/zhiban/api/console-agent/actions/act_1/cancel', {
+    cookie: viewer.cookie,
+  });
+  assert.equal(viewerCancel.status, 403);
+  assert.equal(fake.calls.length, countBefore, '无权限时不应调用服务');
+
+  // platform 账号访问租户接口 404
+  const platform = await login(call, 'platform', PLATFORM_PASSWORD);
+  const platformChat = await call('POST', '/zhiban/api/console-agent/chat', {
+    cookie: platform.cookie,
+    body: { text: 'hi' },
+  });
+  assert.equal(platformChat.status, 404);
+});
+
+test('console-agent 接口：请求体与 history limit 校验返回 422，不调用服务', async () => {
+  const fake = fakeConsoleAgent();
+  const { call } = await start({}, (ctx) => {
+    ctx.provide('zhibanConsoleAgent', fake.api);
+  });
+  const admin = await login(call, 'admin', ADMIN_PASSWORD);
+
+  const invalidBodies: unknown[] = [
+    null,
+    [],
+    {},
+    { text: '' },
+    { text: '   ' },
+    { text: 123 },
+    { text: 'x'.repeat(2001) },
+    { text: 'ok', pageContext: 'bad' },
+    { text: 'ok', pageContext: [] },
+    { text: 'ok', pageContext: { path: 123 } },
+    { text: 'ok', pageContext: { patientId: 'x'.repeat(201) } },
+  ];
+  for (const body of invalidBodies) {
+    const res = await call('POST', '/zhiban/api/console-agent/chat', {
+      cookie: admin.cookie,
+      body,
+    });
+    assert.equal(res.status, 422, JSON.stringify(body));
+    assert.equal((res.json() as { error: { code: string } }).error.code, 'VALIDATION_FAILED');
+  }
+
+  const badJson = await call('POST', '/zhiban/api/console-agent/chat', {
+    cookie: admin.cookie,
+    rawBody: Buffer.from('{bad'),
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(badJson.status, 422);
+
+  for (const limit of ['abc', '0', '101', '-1', '1.5', '1e2']) {
+    const res = await call('GET', `/zhiban/api/console-agent/history?limit=${limit}`, {
+      cookie: admin.cookie,
+    });
+    assert.equal(res.status, 422, limit);
+    assert.equal((res.json() as { error: { code: string } }).error.code, 'VALIDATION_FAILED');
+  }
+  assert.equal(fake.calls.length, 0);
+
+  const valid = await call('GET', '/zhiban/api/console-agent/history?limit=100', {
+    cookie: admin.cookie,
+  });
+  assert.equal(valid.status, 200);
+  assert.equal(fake.calls.length, 1);
+});
+
+test('console-agent 接口：服务缺失/未就绪/不存在/异常映射正确且不泄露内部错误', async () => {
+  // 服务未安装 → 502（沿用控制台 UPSTREAM_UNAVAILABLE 约定）
+  const missing = await start();
+  const adminMissing = await login(missing.call, 'admin', ADMIN_PASSWORD);
+  for (const [method, path, body] of [
+    ['POST', '/zhiban/api/console-agent/chat', { text: 'hi' }],
+    ['GET', '/zhiban/api/console-agent/history', undefined],
+    ['POST', '/zhiban/api/console-agent/actions/act_1/confirm', undefined],
+    ['POST', '/zhiban/api/console-agent/actions/act_1/cancel', undefined],
+    ['POST', '/zhiban/api/console-agent/reset', {}],
+  ] as const) {
+    const res = await missing.call(method, path, {
+      cookie: adminMissing.cookie,
+      ...(body !== undefined ? { body } : {}),
+    });
+    assert.equal(res.status, 502, `${method} ${path}`);
+    assert.equal((res.json() as { error: { code: string } }).error.code, 'UPSTREAM_UNAVAILABLE');
+  }
+
+  // 服务只有查询方法，无 confirm/cancel → 502
+  const partial = await start({}, (ctx) => {
+    ctx.provide('zhibanConsoleAgent', {
+      sendMessage: async () => ({
+        sessionId: 's',
+        status: 'completed',
+        reply: 'ok',
+        pendingActions: [],
+      }),
+      history: async () => [],
+      reset: async () => undefined,
+    });
+  });
+  const adminPartial = await login(partial.call, 'admin', ADMIN_PASSWORD);
+  const noConfirm = await partial.call('POST', '/zhiban/api/console-agent/actions/a1/confirm', {
+    cookie: adminPartial.cookie,
+  });
+  assert.equal(noConfirm.status, 502);
+  const noCancel = await partial.call('POST', '/zhiban/api/console-agent/actions/a1/cancel', {
+    cookie: adminPartial.cookie,
+  });
+  assert.equal(noCancel.status, 502);
+
+  // 服务异常：500 脱敏；ACTION_NOT_FOUND → 404；ACTIONS_UNAVAILABLE → 502；业务终态 200
+  const failing = fakeConsoleAgent({
+    sendMessage: async () => {
+      throw new Error('SECRET_INTERNAL_DETAIL');
+    },
+    history: async () => {
+      throw new Error('SECRET_HISTORY_DETAIL');
+    },
+    confirmAction: async (input: Record<string, unknown>) => {
+      if (input.actionId === 'missing') throw new Error('ACTION_NOT_FOUND');
+      if (input.actionId === 'noactions') throw new Error('ACTIONS_UNAVAILABLE');
+      return {
+        ok: false,
+        actionId: String(input.actionId),
+        status: 'expired',
+        message: '操作已过期，请重新发起',
+      };
+    },
+    cancelAction: async (input: Record<string, unknown>) => {
+      if (input.actionId === 'missing') throw new Error('ACTION_NOT_FOUND');
+      return {
+        ok: true,
+        actionId: String(input.actionId),
+        status: 'cancelled',
+        message: '已保留，未执行操作',
+      };
+    },
+  });
+  const failingStart = await start({}, (ctx) => {
+    ctx.provide('zhibanConsoleAgent', failing.api);
+  });
+  const adminFailing = await login(failingStart.call, 'admin', ADMIN_PASSWORD);
+  const chatFail = await failingStart.call('POST', '/zhiban/api/console-agent/chat', {
+    cookie: adminFailing.cookie,
+    body: { text: 'hi' },
+  });
+  assert.equal(chatFail.status, 500);
+  assert.equal(JSON.stringify(chatFail.json()).includes('SECRET_INTERNAL_DETAIL'), false);
+  const historyFail = await failingStart.call('GET', '/zhiban/api/console-agent/history', {
+    cookie: adminFailing.cookie,
+  });
+  assert.equal(historyFail.status, 500);
+  assert.equal(JSON.stringify(historyFail.json()).includes('SECRET_HISTORY_DETAIL'), false);
+
+  const notFound = await failingStart.call(
+    'POST',
+    '/zhiban/api/console-agent/actions/missing/confirm',
+    { cookie: adminFailing.cookie },
+  );
+  assert.equal(notFound.status, 404);
+  assert.deepEqual(notFound.json(), {
+    error: {
+      code: 'NOT_FOUND',
+      message: '待确认操作不存在',
+      requestId: (notFound.json() as { error: { requestId: string } }).error.requestId,
+    },
+  });
+  const cancelNotFound = await failingStart.call(
+    'POST',
+    '/zhiban/api/console-agent/actions/missing/cancel',
+    { cookie: adminFailing.cookie },
+  );
+  assert.equal(cancelNotFound.status, 404);
+
+  const actionsUnavailable = await failingStart.call(
+    'POST',
+    '/zhiban/api/console-agent/actions/noactions/confirm',
+    { cookie: adminFailing.cookie },
+  );
+  assert.equal(actionsUnavailable.status, 502);
+  assert.equal((actionsUnavailable.json() as { error: { code: string } }).error.code, 'UPSTREAM_UNAVAILABLE');
+
+  const expired = await failingStart.call('POST', '/zhiban/api/console-agent/actions/old/confirm', {
+    cookie: adminFailing.cookie,
+  });
+  assert.equal(expired.status, 200);
+  assert.deepEqual(expired.json(), {
+    ok: false,
+    actionId: 'old',
+    status: 'expired',
+    message: '操作已过期，请重新发起',
+  });
+});
+
+test('zhibanConsoleAudit：写入现有审计存储；tenant/action/actor/target 校验失败不落库', async () => {
+  const { ctx, call } = await start();
+  const admin = await login(call, 'admin', ADMIN_PASSWORD);
+  const sink = ctx.provided.get('zhibanConsoleAudit') as
+    | { append(input: unknown): void }
+    | undefined;
+  assert.ok(sink);
+  assert.equal(typeof sink!.append, 'function');
+
+  sink!.append({
+    tenantId: 'tn_test',
+    actor: { accountId: 'acc_agent_actor', displayName: '林主管', role: 'admin' },
+    action: 'console_agent.tool',
+    targetType: 'console_agent_tool',
+    targetId: 'console_search_patients',
+    detail: { tool: 'console_search_patients', outcome: 'ok', targetTail: 'pat_1' },
+  });
+
+  const listed = await call('GET', '/zhiban/api/audit?action=console_agent.tool', {
+    cookie: admin.cookie,
+  });
+  assert.equal(listed.status, 200);
+  const body = listed.json() as {
+    total: number;
+    items: Array<{
+      actorId: string;
+      actorName: string;
+      action: string;
+      targetType: string;
+      targetId: string;
+      result: string;
+      detail: Record<string, unknown>;
+    }>;
+  };
+  assert.equal(body.total, 1);
+  assert.equal(body.items[0]!.actorId, 'acc_agent_actor');
+  assert.equal(body.items[0]!.actorName, '林主管');
+  assert.equal(body.items[0]!.action, 'console_agent.tool');
+  assert.equal(body.items[0]!.targetType, 'console_agent_tool');
+  assert.equal(body.items[0]!.targetId, 'console_search_patients');
+  assert.equal(body.items[0]!.result, 'success');
+  assert.deepEqual(body.items[0]!.detail, {
+    tool: 'console_search_patients',
+    outcome: 'ok',
+    targetTail: 'pat_1',
+  });
+
+  const good = {
+    tenantId: 'tn_test',
+    actor: { accountId: 'acc_agent_actor', displayName: '林主管', role: 'admin' },
+    action: 'console_agent.action',
+    targetType: 'console_agent_action',
+    targetId: 'act_1',
+  };
+  assert.throws(
+    () => sink!.append({ ...good, tenantId: 'tn_other' }),
+    /TENANT_MISMATCH/,
+  );
+  assert.throws(
+    () => sink!.append({ ...good, action: 'patient.delete' }),
+    /INVALID_ACTION/,
+  );
+  assert.throws(
+    () => sink!.append({ ...good, actor: { accountId: '', displayName: 'x', role: 'admin' } }),
+    /INVALID_ACTOR/,
+  );
+  assert.throws(
+    () => sink!.append({ ...good, targetType: '' }),
+    /INVALID_TARGET/,
+  );
+  const after = await call('GET', '/zhiban/api/audit?action=console_agent.action', {
+    cookie: admin.cookie,
+  });
+  assert.equal((after.json() as { total: number }).total, 0);
 });

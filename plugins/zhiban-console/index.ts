@@ -86,6 +86,7 @@ import { mealLogView, sniffImageMediaType, type MealLogMediaView, type MealLogRe
 import { WecomOAuthClient } from '../../src/p1/wecom-oauth.ts';
 import { ConsoleAuthService, publicAccount } from './auth.ts';
 import type { AuthActor } from './auth.ts';
+import type { ConsoleAgentApi, ConsoleAgentAuditEvent } from '../../src/p1/console-agent/types.ts';
 import { parseConsoleConfig } from './config.ts';
 import { RECHECK_INTERVAL_MS, WecomLoginError, WecomLoginService } from './wecom-login.ts';
 import type { ConsoleConfig } from './config.ts';
@@ -111,6 +112,7 @@ import { parseEventTypes, SseHub } from './sse.ts';
 import { registerKnowledgeRoutes } from './routes/h-knowledge.ts';
 import type { KnowledgeApi } from './routes/h-knowledge.ts';
 import { registerPatientH5InvitationRoutes } from './routes/ph5-invitations.ts';
+import { registerConsoleAgentRoutes } from './routes/console-agent.ts';
 import { registerPatientH5PlanRoutes } from './routes/ph5-plan.ts';
 import { registerPatientH5FollowupRoutes } from './routes/ph5-followup.ts';
 import { registerPatientH5ReminderRoutes } from './routes/ph5-reminder.ts';
@@ -1719,6 +1721,61 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
     const careReadApi = (): CareApiLike | undefined => ctx.get<CareApiLike>('zhibanCare');
     const knowledgeReadApi = (): KnowledgeApi | undefined =>
       ctx.get<KnowledgeApi>('zhibanKnowledge');
+
+    // OPS-M1（#324）管理 Agent：审计端口供 zhiban-console-agent 写入工具/确认动作，
+    // 只接受本租户且 console_agent. 前缀的事件；工具与确认动作一律走现有审计存储。
+    ctx.provide('zhibanConsoleAudit', {
+      append(input: ConsoleAgentAuditEvent): void {
+        if (!input || typeof input !== 'object' || input.tenantId !== config.tenantId) {
+          throw new Error('TENANT_MISMATCH');
+        }
+        if (typeof input.action !== 'string' || !input.action.startsWith('console_agent.')) {
+          throw new Error('INVALID_ACTION');
+        }
+        const actor = input.actor;
+        if (
+          !actor ||
+          typeof actor.accountId !== 'string' ||
+          actor.accountId.trim() === '' ||
+          typeof actor.displayName !== 'string' ||
+          typeof actor.role !== 'string'
+        ) {
+          throw new Error('INVALID_ACTOR');
+        }
+        if (
+          typeof input.targetType !== 'string' ||
+          input.targetType === '' ||
+          (input.targetId !== null && typeof input.targetId !== 'string')
+        ) {
+          throw new Error('INVALID_TARGET');
+        }
+        store.appendAudit({
+          tenantId: config.tenantId,
+          actorType: 'account',
+          actorId: actor.accountId,
+          actorName: actor.displayName,
+          action: input.action,
+          targetType: input.targetType,
+          targetId: input.targetId,
+          result: 'success',
+          ...(input.detail !== undefined ? { detail: structuredClone(input.detail) } : {}),
+          sandbox: false,
+        });
+      },
+    });
+
+    registerConsoleAgentRoutes({
+      router,
+      tenantId: config.tenantId,
+      tenantActor,
+      getAgent: () => ctx.get<ConsoleAgentApi>('zhibanConsoleAgent'),
+      audit: (actor, action, targetId, detail) => {
+        store.appendAudit(
+          auditRecord(config.tenantId, actor, action, 'console_agent', targetId, detail),
+        );
+      },
+      log,
+    });
 
     // PH5-02（#231）患者 H5：邀请/绑定/隐私由 zhiban-patient-h5 执行，
     // 控制台只做权限与审计；响应不含邀请 code 与完整手机号。
