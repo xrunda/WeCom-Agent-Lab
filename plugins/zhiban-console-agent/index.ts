@@ -17,6 +17,7 @@ import {
   ConsoleAgentActionManager,
   type ConsoleAgentPatientActionPort,
 } from '../../src/p1/console-agent/actions.ts';
+import { JsonlQuestionLogWriter } from '../../src/p1/console-agent/question-log.ts';
 import { buildConsoleAgentActionTools } from '../../src/p1/console-agent/action-tools.ts';
 import { ConsoleAgentTurnRegistry } from '../../src/p1/console-agent/runtime.ts';
 import {
@@ -112,6 +113,9 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
         actionTtlMs: config.actionTtlMs,
         logger: log,
       });
+      const questionLogWriter = new JsonlQuestionLogWriter(config.questionLogPath, {
+        onError: (errorName) => log(`问题日志写入失败：${errorName}`),
+      });
       const service = new ConsoleAgentService({
         store,
         sessions,
@@ -121,6 +125,7 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
         historyLimit: config.historyLimit,
         actionTtlMs: config.actionTtlMs,
         actions: actionManager,
+        questionLog: (entry) => questionLogWriter.append(entry),
         logger: log,
       });
       const api: ConsoleAgentApi = service;
@@ -142,6 +147,7 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
       return async () => {
         registry.clear();
         await store.flush();
+        await questionLogWriter.flush();
         await domain.close();
         log('已停止并落盘');
       };

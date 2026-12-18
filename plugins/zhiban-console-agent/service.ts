@@ -9,6 +9,10 @@ import { newId } from '../../src/p1/ids.ts';
 import {
   buildConsoleAdminPrompt,
 } from '../../src/p1/console-agent/persona.ts';
+import {
+  buildConsoleAgentQuestionLogEntry,
+  type ConsoleAgentQuestionLogEntry,
+} from '../../src/p1/console-agent/question-log.ts';
 import type { ConsoleAgentTurnRegistry } from '../../src/p1/console-agent/runtime.ts';
 import type {
   ConsoleAgentActionResult,
@@ -18,6 +22,7 @@ import type {
   ConsoleAgentMessageRecord,
   ConsoleAgentPageContext,
   ConsoleAgentPendingAction,
+  ConsoleAgentToolCallRecord,
   ConsoleAgentTurnResult,
   ConsoleAgentTurnStatus,
 } from '../../src/p1/console-agent/types.ts';
@@ -37,6 +42,8 @@ export interface ConsoleAgentServiceOptions {
   historyLimit: number;
   actionTtlMs: number;
   actions?: ConsoleAgentActionManager;
+  /** 问题日志回调（best-effort；不得影响回复） */
+  questionLog?: (entry: ConsoleAgentQuestionLogEntry) => void | Promise<void>;
   now?: () => number;
   logger?: (line: string) => void;
 }
@@ -51,6 +58,7 @@ export class ConsoleAgentService implements ConsoleAgentApi {
   private readonly maxConcurrentTurns: number;
   private readonly historyLimit: number;
   private readonly actions?: ConsoleAgentActionManager;
+  private readonly questionLog?: (entry: ConsoleAgentQuestionLogEntry) => void | Promise<void>;
   private readonly now: () => number;
   private readonly logger?: (line: string) => void;
   private readonly inflightAccounts = new Set<string>();
@@ -67,6 +75,7 @@ export class ConsoleAgentService implements ConsoleAgentApi {
     this.historyLimit = options.historyLimit;
     this.actionTtlMs = options.actionTtlMs;
     this.actions = options.actions;
+    this.questionLog = options.questionLog;
     this.now = options.now ?? Date.now;
     this.logger = options.logger;
   }
@@ -93,8 +102,42 @@ export class ConsoleAgentService implements ConsoleAgentApi {
     return at;
   }
 
-  private busyResult(actor: ConsoleAgentActor, error: string): ConsoleAgentTurnResult {
+  private async writeQuestionLog(input: {
+    at: number;
+    actor: ConsoleAgentActor;
+    text: string;
+    pageContext?: ConsoleAgentPageContext;
+    status: ConsoleAgentTurnStatus;
+    toolCalls?: ConsoleAgentToolCallRecord[];
+    pendingActionKinds?: Array<ConsoleAgentPendingAction['kind']>;
+    reply?: string | null;
+  }): Promise<void> {
+    if (!this.questionLog) return;
+    try {
+      const entry = buildConsoleAgentQuestionLogEntry(input);
+      await this.questionLog(entry);
+    } catch (error) {
+      this.log(`问题日志写入失败：${error instanceof Error ? error.name : 'UNKNOWN'}`);
+    }
+  }
+
+  private async busyResult(
+    actor: ConsoleAgentActor,
+    error: string,
+    text: string,
+    pageContext?: ConsoleAgentPageContext,
+  ): Promise<ConsoleAgentTurnResult> {
     const existing = this.store.getSession(actor.tenantId, actor.accountId);
+    await this.writeQuestionLog({
+      at: this.now(),
+      actor,
+      text,
+      ...(pageContext ? { pageContext } : {}),
+      status: 'busy',
+      toolCalls: [],
+      pendingActionKinds: [],
+      reply: null,
+    });
     return {
       sessionId: existing?.sessionId ?? '',
       status: 'busy',
@@ -143,10 +186,10 @@ export class ConsoleAgentService implements ConsoleAgentApi {
 
     const key = this.accountKey(actor);
     if (this.inflightAccounts.has(key)) {
-      return this.busyResult(actor, '上一条还在处理，请稍后重试');
+      return this.busyResult(actor, '上一条还在处理，请稍后重试', text, input.pageContext);
     }
     if (this.activeTurns >= this.maxConcurrentTurns) {
-      return this.busyResult(actor, '当前管理助手繁忙，请稍后重试');
+      return this.busyResult(actor, '当前管理助手繁忙，请稍后重试', text, input.pageContext);
     }
 
     this.inflightAccounts.add(key);
@@ -192,17 +235,28 @@ export class ConsoleAgentService implements ConsoleAgentApi {
         };
         this.store.appendMessage(assistantRecord);
       }
-      this.log(
-        `管理回合完成 account=${tailId(actor.accountId)} status=${mapped.status}` +
-          `${pendingActions.length > 0 ? ` pending=${pendingActions.length}` : ''}`,
-      );
-      return {
+      const result: ConsoleAgentTurnResult = {
         sessionId,
         status: mapped.status,
         reply: mapped.reply,
         pendingActions,
         ...(mapped.error ? { error: mapped.error } : {}),
       };
+      await this.writeQuestionLog({
+        at: this.now(),
+        actor,
+        text,
+        ...(input.pageContext ? { pageContext: input.pageContext } : {}),
+        status: mapped.status,
+        toolCalls: this.registry.toolCalls(sessionId),
+        pendingActionKinds: pendingActions.map((item) => item.kind),
+        reply: mapped.reply,
+      });
+      this.log(
+        `管理回合完成 account=${tailId(actor.accountId)} status=${mapped.status}` +
+          `${pendingActions.length > 0 ? ` pending=${pendingActions.length}` : ''}`,
+      );
+      return result;
     } catch (error) {
       pendingActions = sessionId ? this.registry.pendingActions(sessionId) : [];
       const name = error instanceof Error ? error.name : 'UNKNOWN';
@@ -210,6 +264,16 @@ export class ConsoleAgentService implements ConsoleAgentApi {
         `管理回合失败 account=${tailId(actor.accountId)}` +
           `${sessionId ? ` session=${tailId(sessionId)}` : ''}：${name}`,
       );
+      await this.writeQuestionLog({
+        at: this.now(),
+        actor,
+        text,
+        ...(input.pageContext ? { pageContext: input.pageContext } : {}),
+        status: 'error',
+        toolCalls: sessionId ? this.registry.toolCalls(sessionId) : [],
+        pendingActionKinds: pendingActions.map((item) => item.kind),
+        reply: null,
+      });
       return {
         sessionId,
         status: 'error',
