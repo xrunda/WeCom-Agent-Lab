@@ -177,13 +177,17 @@ test('装配：打开领域、提供 zhibanConsoleAgent、无 Secret 配置；cl
     assert.deepEqual(
       h.tools.map((tool) => (tool as { name: string }).name).sort(),
       [
+        'console_convert_external_contact',
         'console_get_patient',
         'console_list_service_groups',
+        'console_remove_patient_from_agent',
         'console_scan_service_groups',
         'console_search_external_contacts',
         'console_search_patients',
       ],
     );
+    assert.equal(typeof api.confirmAction, 'function');
+    assert.equal(typeof api.cancelAction, 'function');
 
     for (const cleanup of h.cleanups) await cleanup();
     assert.equal(h.domain.closed, true);

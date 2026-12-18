@@ -10,8 +10,14 @@ import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain';
 import { tailId } from '../../src/c2/redact.ts';
 import type {
   ConsoleAgentApi,
+  ConsoleAgentAuditEvent,
   ConsoleAgentAuditSink,
 } from '../../src/p1/console-agent/types.ts';
+import {
+  ConsoleAgentActionManager,
+  type ConsoleAgentPatientActionPort,
+} from '../../src/p1/console-agent/actions.ts';
+import { buildConsoleAgentActionTools } from '../../src/p1/console-agent/action-tools.ts';
 import { ConsoleAgentTurnRegistry } from '../../src/p1/console-agent/runtime.ts';
 import {
   buildConsoleAgentTools,
@@ -79,6 +85,33 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
         logger: log,
       });
       const registry = new ConsoleAgentTurnRegistry();
+      const audit = (event: ConsoleAgentAuditEvent) => {
+        const sink = ctx.get<ConsoleAgentAuditSink>('zhibanConsoleAudit');
+        if (sink?.append) {
+          try {
+            sink.append(event);
+          } catch {
+            log(`管理 Agent 审计写入失败 target=${event.targetId ?? '-'}`);
+          }
+          return;
+        }
+        // 审计端口（OPS-04）未安装时降级：只记动作目标与结果枚举，不写正文
+        const outcome =
+          typeof event.detail?.outcome === 'string' ? event.detail.outcome : '-';
+        log(`管理 Agent 事件 ${event.action} target=${event.targetId ?? '-'} outcome=${outcome}`);
+      };
+      const actionManager = new ConsoleAgentActionManager({
+        store,
+        patient: () => ctx.get<ConsoleAgentPatientActionPort>('zhibanPatient'),
+        wecomAdmin: () => ctx.get<ConsoleAgentWecomAdminPort>('zhibanWecomAdmin'),
+        audit,
+        notifySession: async (sessionId, text) => {
+          if (sessions.injectContext) await sessions.injectContext(sessionId, text);
+        },
+        now: () => Date.now(),
+        actionTtlMs: config.actionTtlMs,
+        logger: log,
+      });
       const service = new ConsoleAgentService({
         store,
         sessions,
@@ -87,31 +120,22 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
         maxConcurrentTurns: config.maxConcurrentTurns,
         historyLimit: config.historyLimit,
         actionTtlMs: config.actionTtlMs,
+        actions: actionManager,
         logger: log,
       });
       const api: ConsoleAgentApi = service;
       ctx.provide('zhibanConsoleAgent', api);
 
-      const tools = buildConsoleAgentTools({
+      const toolDeps = {
         runtime: registry,
         patient: () => ctx.get<ConsoleAgentPatientPort>('zhibanPatient'),
         wecomAdmin: () => ctx.get<ConsoleAgentWecomAdminPort>('zhibanWecomAdmin'),
-        audit: (event) => {
-          const sink = ctx.get<ConsoleAgentAuditSink>('zhibanConsoleAudit');
-          if (sink?.append) {
-            try {
-              sink.append(event);
-            } catch {
-              log(`管理 Agent 审计写入失败 tool=${event.targetId ?? '-'}`);
-            }
-            return;
-          }
-          // 审计端口（OPS-04）未安装时降级：只记工具名与结果枚举，不写正文
-          const outcome =
-            typeof event.detail?.outcome === 'string' ? event.detail.outcome : '-';
-          log(`管理工具调用 tool=${event.targetId ?? '-'} outcome=${outcome}`);
-        },
-      });
+        audit,
+      };
+      const tools = [
+        ...buildConsoleAgentTools(toolDeps),
+        ...buildConsoleAgentActionTools({ ...toolDeps, actions: actionManager }),
+      ];
       for (const tool of tools) ctx.tools.register(tool);
       log(`已就绪：zhibanConsoleAgent 服务已提供，已注册 ${tools.length} 个管理工具`);
 

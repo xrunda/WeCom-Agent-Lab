@@ -11,6 +11,7 @@ import {
 } from '../../src/p1/console-agent/persona.ts';
 import type { ConsoleAgentTurnRegistry } from '../../src/p1/console-agent/runtime.ts';
 import type {
+  ConsoleAgentActionResult,
   ConsoleAgentActor,
   ConsoleAgentApi,
   ConsoleAgentMessage,
@@ -20,6 +21,7 @@ import type {
   ConsoleAgentTurnResult,
   ConsoleAgentTurnStatus,
 } from '../../src/p1/console-agent/types.ts';
+import type { ConsoleAgentActionManager } from '../../src/p1/console-agent/actions.ts';
 import type { ConsoleAgentStore } from './domain.ts';
 import type {
   ConsoleAgentSessionPort,
@@ -34,6 +36,7 @@ export interface ConsoleAgentServiceOptions {
   maxConcurrentTurns: number;
   historyLimit: number;
   actionTtlMs: number;
+  actions?: ConsoleAgentActionManager;
   now?: () => number;
   logger?: (line: string) => void;
 }
@@ -47,6 +50,7 @@ export class ConsoleAgentService implements ConsoleAgentApi {
   private readonly turnTimeoutMs: number;
   private readonly maxConcurrentTurns: number;
   private readonly historyLimit: number;
+  private readonly actions?: ConsoleAgentActionManager;
   private readonly now: () => number;
   private readonly logger?: (line: string) => void;
   private readonly inflightAccounts = new Set<string>();
@@ -62,6 +66,7 @@ export class ConsoleAgentService implements ConsoleAgentApi {
     this.maxConcurrentTurns = options.maxConcurrentTurns;
     this.historyLimit = options.historyLimit;
     this.actionTtlMs = options.actionTtlMs;
+    this.actions = options.actions;
     this.now = options.now ?? Date.now;
     this.logger = options.logger;
   }
@@ -236,6 +241,24 @@ export class ConsoleAgentService implements ConsoleAgentApi {
         text: item.text,
         at: item.at,
       }));
+  }
+
+  async confirmAction(input: {
+    actor: ConsoleAgentActor;
+    actionId: string;
+  }): Promise<ConsoleAgentActionResult> {
+    this.validateActor(input.actor);
+    if (!this.actions) throw new Error('ACTIONS_UNAVAILABLE');
+    return this.actions.confirm(input.actor, input.actionId);
+  }
+
+  async cancelAction(input: {
+    actor: ConsoleAgentActor;
+    actionId: string;
+  }): Promise<ConsoleAgentActionResult> {
+    this.validateActor(input.actor);
+    if (!this.actions) throw new Error('ACTIONS_UNAVAILABLE');
+    return this.actions.cancel(input.actor, input.actionId);
   }
 
   async reset(input: { actor: ConsoleAgentActor }): Promise<void> {

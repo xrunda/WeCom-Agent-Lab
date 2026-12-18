@@ -63,6 +63,8 @@ export interface ConsoleAgentSessionPort {
     prompt: string;
     timeoutMs: number;
   }): Promise<ConsoleAgentTurnOutcome>;
+  /** 把系统通知注入会话上下文（不唤醒新回合）；可选，便于测试假实现 */
+  injectContext?(sessionId: string, text: string): Promise<void>;
 }
 
 export interface ConsoleAgentSessionOptions {
@@ -91,6 +93,16 @@ export function extractAssistantText(event: unknown): string | undefined {
   }
   const text = parts.join('').trim();
   return text === '' ? undefined : text;
+}
+
+/** 等价于 dsh-llm 的 createUserMessage：注入上下文但不唤醒回合 */
+function makeUserMessage(text: string): unknown {
+  return {
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  };
 }
 
 function sessionIdOf(session: unknown): string | undefined {
@@ -216,6 +228,13 @@ export class ConsoleAgentSessionAdapter implements ConsoleAgentSessionPort {
       `管理会话就绪 account=${tailId(actor.accountId)} session=${tailId(sessionId)}`,
     );
     return record;
+  }
+
+  async injectContext(sessionId: string, text: string): Promise<void> {
+    const resolved = await this.ctx.sessionController.resolveAgent(sessionId);
+    if ('error' in resolved) throw new Error('ADMIN_AGENT_UNAVAILABLE');
+    if (typeof resolved.agent.inject !== 'function') throw new Error('ADMIN_INJECT_UNAVAILABLE');
+    resolved.agent.inject(makeUserMessage(text));
   }
 
   async runTurn(input: {
