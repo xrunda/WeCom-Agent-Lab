@@ -8,8 +8,16 @@
 import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain';
 
 import { tailId } from '../../src/c2/redact.ts';
-import type { ConsoleAgentApi } from '../../src/p1/console-agent/types.ts';
+import type {
+  ConsoleAgentApi,
+  ConsoleAgentAuditSink,
+} from '../../src/p1/console-agent/types.ts';
 import { ConsoleAgentTurnRegistry } from '../../src/p1/console-agent/runtime.ts';
+import {
+  buildConsoleAgentTools,
+  type ConsoleAgentPatientPort,
+  type ConsoleAgentWecomAdminPort,
+} from '../../src/p1/console-agent/tools.ts';
 import { parseConsoleAgentConfig } from './config.ts';
 import {
   ConsoleAgentStore,
@@ -84,9 +92,28 @@ export function apply(ctx: DshConsoleAgentContext, rawConfig: unknown): void {
       const api: ConsoleAgentApi = service;
       ctx.provide('zhibanConsoleAgent', api);
 
-      // OPS-02 / OPS-03 将在此处通过 ctx.tools.register 注册管理工具，
-      // 工具 handler 通过 service.toolRuntime 按 exec.agent?.id 取本轮上下文。
-      log('已就绪：zhibanConsoleAgent 服务已提供（工具由后续工作包注册）');
+      const tools = buildConsoleAgentTools({
+        runtime: registry,
+        patient: () => ctx.get<ConsoleAgentPatientPort>('zhibanPatient'),
+        wecomAdmin: () => ctx.get<ConsoleAgentWecomAdminPort>('zhibanWecomAdmin'),
+        audit: (event) => {
+          const sink = ctx.get<ConsoleAgentAuditSink>('zhibanConsoleAudit');
+          if (sink?.append) {
+            try {
+              sink.append(event);
+            } catch {
+              log(`管理 Agent 审计写入失败 tool=${event.targetId ?? '-'}`);
+            }
+            return;
+          }
+          // 审计端口（OPS-04）未安装时降级：只记工具名与结果枚举，不写正文
+          const outcome =
+            typeof event.detail?.outcome === 'string' ? event.detail.outcome : '-';
+          log(`管理工具调用 tool=${event.targetId ?? '-'} outcome=${outcome}`);
+        },
+      });
+      for (const tool of tools) ctx.tools.register(tool);
+      log(`已就绪：zhibanConsoleAgent 服务已提供，已注册 ${tools.length} 个管理工具`);
 
       return async () => {
         registry.clear();
