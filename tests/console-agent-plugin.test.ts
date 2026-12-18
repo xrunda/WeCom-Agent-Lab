@@ -5,7 +5,7 @@
  * 真实 DSH Host 加载与 profile/preset 配置仍需部署验收。
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -239,6 +239,25 @@ test('插件端到端（假 DSH 会话）：sendMessage → 回复/历史 → �
     assert.equal(h.created[0]!.agentPreset, 'zhiban-admin');
     assert.match(h.prompts[0]!.text, /当前患者：雁过留声（pat_1）/);
     assert.equal(api.toolRuntime?.getActiveTurn(result.sessionId), undefined);
+
+    // 插件默认将问题日志写到 workspaceRoot/console-agent-questions.jsonl
+    const logContent = await readFile(
+      join(dir, 'console-agent-questions.jsonl'),
+      'utf8',
+    );
+    const logEntries = logContent
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.equal(logEntries.length, 1);
+    assert.equal(logEntries[0]!.status, 'completed');
+    assert.equal(logEntries[0]!.text, '查一下雁过留声');
+    assert.equal(
+      'patientName' in ((logEntries[0]!.pageContext as Record<string, unknown>) ?? {}),
+      false,
+    );
+    assert.deepEqual(logEntries[0]!.pageContext, { path: '/patients', patientId: 'pat_1' });
+    assert.equal(JSON.stringify(logEntries[0]).includes('查到 1 位患者'), false);
 
     const history = await api.history({ actor: ACTOR, limit: 10 });
     assert.deepEqual(

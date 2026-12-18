@@ -97,10 +97,11 @@
         maxConcurrentTurns: 2       # 1–8，默认 2（所有账号共享的并发回合上限）
         historyLimit: 30            # 1–100，默认 30
         actionTtlMs: 600000         # 10000–3600000，默认 600000（10 分钟）
+        questionLogPath: /var/lib/zhiban/dsh-demo/console-agent/console-agent-questions.jsonl  # 可选；默认 <workspaceRoot>/console-agent-questions.jsonl
 ```
 
 - `tenantId`、`workspaceRoot` 必填；缺失或非法值在插件 `apply()` 阶段 fail-fast（日志报错，不提供半残服务）。
-- 默认值：`agentPreset=zhiban-admin`、`turnTimeoutMs=30000`、`maxConcurrentTurns=2`、`historyLimit=30`、`actionTtlMs=600000`。
+- 默认值：`agentPreset=zhiban-admin`、`turnTimeoutMs=30000`、`maxConcurrentTurns=2`、`historyLimit=30`、`actionTtlMs=600000`、`questionLogPath=<workspaceRoot>/console-agent-questions.jsonl`。
 - **凭据不在此插件配置中**：不要写任何 key/secret/cookie/密码；本插件只通过 `ctx.get()` 懒取其他插件提供的 `zhibanPatient`、`zhibanWecomAdmin`、`zhibanConsoleAudit` 端口。
 - profile 文件可能含其他插件的凭据路径/配置：只编辑、不打印、不提交；修改前先备份并限制权限（见 §8）。
 
@@ -246,6 +247,62 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 - 订单/审计 `targetTail` 使用 `tailId`/`tail` 截断；短测试 id 可能原样出现（如 `pat_1`），生产长 id 只保留尾号。
 - 系统通知注入会话内容固定为 `[系统通知] 用户已确认并执行：<kind>；结果：成功`，不包含业务对象详情。
 
+### 6.3 问题日志（产品需求）
+
+审计/普通日志继续**不落对话正文**；为了发现「很多管理员都在问同一件暂不支持的事」，插件另写一份独立的**问题日志 JSONL**（与审计存储、普通日志分开，不新增后台页面/API）：
+
+- 每轮非空用户问题追加一行，覆盖 `completed` / `busy` / `timeout` / `error` / `empty` 结果；写日志失败只记错误类别，**不影响回复或确认流程**。
+- 默认路径 `<workspaceRoot>/console-agent-questions.jsonl`，可用插件配置 `questionLogPath` 覆盖；文件权限 `0600`、仅运维/产品授权人员可读。建议配合 `logrotate` 或运维清理保留 30–90 天；不要放进 Web 可访问目录、不要复制到仓库/PR。
+- 写入串行化，避免并发多行交错；每行一个 JSON 对象，例如：
+
+```json
+{"at":1760000000000,"tenantId":"tn_demo","accountId":"acc_...","role":"admin","text":"帮我改一下知识库","pageContext":{"path":"/patients"},"status":"completed","toolCalls":[],"pendingActionKinds":[],"likelyUnsupported":true,"unsupportedReason":"no_tool_refusal_reply"}
+```
+
+字段说明：
+
+| 字段 | 说明 |
+|---|---|
+| `at` | 问题日志时间戳（毫秒） |
+| `tenantId` / `accountId` / `role` | 提问账号与角色，用于识别是否只有单一管理员在问 |
+| `text` | 脱敏后的用户问题文本；不保存助手回复正文 |
+| `pageContext` | 只保留 `path` / `patientId`，**不记录 `patientName`** |
+| `status` | 本轮结果枚举（含 `busy` / `timeout` / `error` / `empty`） |
+| `toolCalls` | 工具名 + 状态（`ok` / `error` / `pending_confirmation`），不含参数/结果 |
+| `pendingActionKinds` | 本轮待确认动作类型（如 `remove_patient_from_agent`） |
+| `likelyUnsupported` | 保守启发式信号：正常完成、没有工具调用且回复明确拒绝/做不了时为 `true`；**不等于绝对结论**，所有问题无论是否标记都会落盘 |
+| `unsupportedReason` | 信号原因，如 `no_tool_refusal_reply` |
+
+脱敏（写入前完成）：中文手机号、身份证号、`wm...` 完整外部联系人 id、`password`/`token`/`secret`/`api_key` 等键值、`Bearer` 值与常见 `sk-...` Token 会被替换为占位符；完整外部联系人 id、凭据、患者姓名（`pageContext.patientName`）和助手回复正文均不写入问题日志。
+
+离线汇总（不需要后台）：
+
+```bash
+node tools/console-agent-questions-report.ts \
+  --file /var/lib/zhiban/console-agent/console-agent-questions.jsonl \
+  --days 7 --top 20
+```
+
+- `--file` 指定 JSONL 路径（也可通过环境变量 `ZHIBAN_CONSOLE_AGENT_QUESTION_LOG` 指定；未指定默认 `console-agent-questions.jsonl`）；
+- `--days N` 只统计最近 N 天（可选，正整数）；`--top N` 输出 Top N（默认 20）；
+- 脚本容错跳过坏行，按归一化问题文本（去空白/常见标点/忽略大小写）聚合，先输出「疑似未支持问题 Top N」，再输出全部问题 Top N；输出包含次数、最近时间、状态/角色、归一化文本与示例原话。示例：
+
+```text
+问题日志：/var/lib/zhiban/console-agent/console-agent-questions.jsonl
+总问题数：42
+时间范围：最近 7 天
+按状态：completed=40, timeout=2
+疑似未支持：7
+
+【疑似未支持问题 Top 20】
+1. 3 次 | 疑似未支持 3 | 最近 2026-12-18 21:00:00Z | 状态 completed×3 | 角色 admin×3 | 归一化：帮我改一下知识库 | 示例：帮我改一下知识库
+
+【问题 Top 20（按重复次数）】
+...
+```
+
+> 汇总脚本只读本地文件，不联网、不读凭据；日志中即使已脱敏，也请按内部产品反馈数据限制访问与保留期。
+
 ---
 
 ## 7. API 摘要
@@ -363,7 +420,11 @@ node --test tests/console-agent-integration.test.ts \
   tests/console-agent-plugin.test.ts \
   tests/console-agent-runtime.test.ts \
   tests/console-agent-tools.test.ts \
-  tests/console-agent-actions.test.ts
+  tests/console-agent-actions.test.ts \
+  tests/console-agent-question-log.test.ts
+
+# 问题日志离线汇总（本地示例）
+node tools/console-agent-questions-report.ts --help
 
 # 控制台前端
 cd console

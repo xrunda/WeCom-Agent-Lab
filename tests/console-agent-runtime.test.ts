@@ -66,6 +66,7 @@ test('配置：必填项、默认值与范围校验', () => {
     maxConcurrentTurns: 2,
     historyLimit: 30,
     actionTtlMs: 600_000,
+    questionLogPath: '/tmp/zhiban-admin/console-agent-questions.jsonl',
   });
 
   const overridden = parseConsoleAgentConfig({
@@ -76,10 +77,12 @@ test('配置：必填项、默认值与范围校验', () => {
     maxConcurrentTurns: 1,
     historyLimit: 5,
     actionTtlMs: 60_000,
+    questionLogPath: ' /var/log/zhiban/questions.jsonl ',
   });
   assert.equal(overridden.agentPreset, 'zhiban-admin-pro');
   assert.equal(overridden.maxConcurrentTurns, 1);
   assert.equal(overridden.historyLimit, 5);
+  assert.equal(overridden.questionLogPath, '/var/log/zhiban/questions.jsonl');
 
   assert.throws(
     () => parseConsoleAgentConfig(null),
@@ -110,6 +113,16 @@ test('配置：必填项、默认值与范围校验', () => {
         turnTimeoutMs: 100,
       }),
     /turnTimeoutMs/,
+  );
+  assert.throws(
+    () =>
+      parseConsoleAgentConfig({
+        tenantId: 'tn',
+        workspaceRoot: '/w',
+        questionLogPath: 123,
+      }),
+    (error: unknown) =>
+      error instanceof ConsoleAgentConfigError && error.code === 'CONFIG_INVALID',
   );
 });
 

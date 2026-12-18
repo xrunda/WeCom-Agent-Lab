@@ -3,6 +3,7 @@
  *
  * 配置来自 DSH profile 的插件配置，不从代码读死值；本插件没有任何 Secret。
  */
+import { join } from 'node:path';
 
 export interface ConsoleAgentConfigInput {
   tenantId?: unknown;
@@ -12,6 +13,7 @@ export interface ConsoleAgentConfigInput {
   maxConcurrentTurns?: unknown;
   historyLimit?: unknown;
   actionTtlMs?: unknown;
+  questionLogPath?: unknown;
 }
 
 export interface ConsoleAgentConfig {
@@ -22,6 +24,7 @@ export interface ConsoleAgentConfig {
   maxConcurrentTurns: number;
   historyLimit: number;
   actionTtlMs: number;
+  questionLogPath: string;
 }
 
 export class ConsoleAgentConfigError extends Error {
@@ -68,13 +71,19 @@ export function parseConsoleAgentConfig(raw: unknown): ConsoleAgentConfig {
     throw new ConsoleAgentConfigError('CONFIG_INVALID', '插件配置必须是对象');
   }
   const input = raw as ConsoleAgentConfigInput;
+  const workspaceRoot = requiredString(input.workspaceRoot, 'workspaceRoot');
   return {
     tenantId: requiredString(input.tenantId, 'tenantId'),
-    workspaceRoot: requiredString(input.workspaceRoot, 'workspaceRoot'),
+    workspaceRoot,
     agentPreset: optionalString(input.agentPreset, 'agentPreset', 'zhiban-admin'),
     turnTimeoutMs: boundedInt(input.turnTimeoutMs, 'turnTimeoutMs', 5_000, 300_000, 30_000),
     maxConcurrentTurns: boundedInt(input.maxConcurrentTurns, 'maxConcurrentTurns', 1, 8, 2),
     historyLimit: boundedInt(input.historyLimit, 'historyLimit', 1, 100, 30),
     actionTtlMs: boundedInt(input.actionTtlMs, 'actionTtlMs', 10_000, 3_600_000, 600_000),
+    questionLogPath: optionalString(
+      input.questionLogPath,
+      'questionLogPath',
+      join(workspaceRoot, 'console-agent-questions.jsonl'),
+    ),
   };
 }
