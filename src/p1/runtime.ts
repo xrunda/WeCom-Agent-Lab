@@ -896,11 +896,12 @@ export class PatientAgentRuntime {
     const summary = summarizeMessages(merged.messages) || '（无文字内容）';
     // #55：图片识别失败 / 超时时用专门的降级正文，风险至少 medium
     const hasImage = merged.messages.some((message) => message.msgtype === 'image');
-    const dm = merged.messages.some((message) => message.channel === 'dm');
+    const dm = group.kind === 'dm' || merged.messages.some((message) => message.channel === 'dm');
     try {
       const result = await this.bridge.enqueueDraft({
         advisorId: group.advisorId ?? this.settings.advisorId,
         groupRoomId: group.roomId,
+        groupName: group.name,
         patientId: patient.id,
         customerId: merged.speaker.id,
         customerName: patient.displayName,
@@ -1176,10 +1177,11 @@ export class PatientAgentRuntime {
     }
 
     const group = turn.group;
-    const dm = turn.messages.some((message) => message.channel === 'dm');
+    const dm = group.kind === 'dm' || turn.messages.some((message) => message.channel === 'dm');
     const result = await this.bridge.enqueueDraft({
       advisorId: group.advisorId ?? this.settings.advisorId,
       groupRoomId: group.roomId,
+      groupName: group.name,
       patientId: turn.patient.id,
       customerId: turn.speaker.id,
       customerName: turn.patient.displayName,

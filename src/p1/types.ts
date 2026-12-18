@@ -51,6 +51,8 @@ export interface ManagedGroup {
   externalMemberCount: number;
   lastActiveAt?: number;
   demo: boolean;
+  /** dm = 单聊客户（控制台「微信客户」转化）的合成服务通道，不来自企微群 */
+  kind?: 'dm';
   createdAt: number;
   updatedAt: number;
   deletedAt?: number;

@@ -89,6 +89,19 @@ interface WecomAdminLike {
     action: 'sent' | 'skipped',
     actor: string,
   ): Promise<void>;
+  /** 客户联系 API：当前成员名下的外部联系人（个人微信客户） */
+  listExternalContacts?(wecomUserId: string): Promise<
+    | {
+        ok: true;
+        items: Array<{
+          externalUserId: string;
+          name?: string;
+          remark?: string;
+          avatar?: string;
+        }>;
+      }
+    | { ok: false; reason: 'NOT_CONFIGURED' | 'FORBIDDEN' | 'API_ERROR' }
+  >;
 }
 
 /** zhiban-patient 暴露给控制台的只读患者记录 */
@@ -106,7 +119,13 @@ type PatientRecordLike = {
 /** zhiban-patient 暴露给控制台的只读视图 */
 interface PatientApiLike {
   /** id / name 用于把患者绑定翻成群名；旧版本缺字段时跳过该群 */
-  listGroups(): Array<{ id?: string; name?: string; roomId: string; patientIds: string[] }>;
+  listGroups(): Array<{
+    id?: string;
+    name?: string;
+    roomId: string;
+    patientIds: string[];
+    kind?: 'dm';
+  }>;
   /** 患者 ↔ 群绑定；旧版本 zhiban-patient 没有该方法 */
   getPatientBindings?(patientId: string): Array<{ groupId: string; isPrimary: boolean }>;
   getPatientAdmin(id: string): PatientRecordLike | undefined;
@@ -121,6 +140,14 @@ interface PatientApiLike {
   getChronicProfile?(patientId: string): ChronicProfile | undefined;
   /** 草稿生成进度；旧版本 zhiban-patient 没有这个方法时侧边栏不显示占位 */
   draftProgress?(roomId: string): { state: 'queued' | 'generating'; since: number } | undefined;
+  /** 单聊外部联系人 → 客户 Agent 患者；旧版本没有该方法时接口返回不可用 */
+  convertExternalContact?(input: {
+    externalUserId: string;
+    advisorId?: string;
+    nickname?: string;
+    remark?: string;
+    avatar?: string;
+  }): { patient: { id: string; displayName: string }; created: boolean };
 }
 
 /** 患者记录 → 侧边栏速览引用；群（按 id）与单聊（按外部 id）共用一份映射 */
@@ -236,6 +263,98 @@ export function apply(ctx: DshSidebarContext, rawConfig: unknown): void {
             .get<WecomAdminLike>('zhibanWecomAdmin')
             ?.acknowledgeDraft?.(draftId, action, advisor.id) ?? Promise.resolve(),
         log,
+        // 侧边栏 JS-SDK 现场诊断（getCurExternalChat / getCurExternalContact 的返回摘要）
+        diagLogFile: `${process.env.DSH_HOME ?? '/tmp'}/zhiban-sidebar-diag.log`,
+        convertDmCustomer: async (advisor, externalUserId) => {
+          if (!advisor.wecomUserId) {
+            return {
+              ok: false as const,
+              status: 422,
+              code: 'ADVISOR_NOT_BOUND',
+              message: '当前账号未绑定企微身份，无法设为客户',
+            };
+          }
+          const patient = ctx.get<PatientApiLike>('zhibanPatient');
+          if (!patient?.convertExternalContact) {
+            return {
+              ok: false as const,
+              status: 503,
+              code: 'UPSTREAM_UNAVAILABLE',
+              message: '患者域未就绪，请稍后重试',
+            };
+          }
+          const record = patient
+            .listAdvisors()
+            .find((item) => item.wecomUserId === advisor.wecomUserId);
+          if (!record) {
+            return {
+              ok: false as const,
+              status: 422,
+              code: 'ADVISOR_NOT_FOUND',
+              message: '当前企微账号未登记为顾问，无法设为客户',
+            };
+          }
+          const admin = ctx.get<WecomAdminLike>('zhibanWecomAdmin');
+          if (!admin?.listExternalContacts) {
+            return {
+              ok: false as const,
+              status: 503,
+              code: 'UPSTREAM_UNAVAILABLE',
+              message: '微信客户列表暂不可用，请稍后重试',
+            };
+          }
+          let contacts:
+            | Awaited<ReturnType<NonNullable<WecomAdminLike['listExternalContacts']>>>
+            | undefined;
+          try {
+            contacts = await admin.listExternalContacts(advisor.wecomUserId);
+          } catch {
+            contacts = undefined;
+          }
+          if (!contacts || !contacts.ok) {
+            return {
+              ok: false as const,
+              status: 503,
+              code: 'CONTACT_UNAVAILABLE',
+              message:
+                contacts && !contacts.ok && contacts.reason === 'FORBIDDEN'
+                  ? '当前企微账号没有「客户联系」权限，请联系管理员检查可见范围'
+                  : '微信客户列表暂时不可用，请稍后重试',
+            };
+          }
+          const contact = contacts.items.find((item) => item.externalUserId === externalUserId);
+          if (!contact) {
+            return {
+              ok: false as const,
+              status: 422,
+              code: 'NOT_CONTACT',
+              message: '这个微信联系人不在你的微信客户列表里，无法设为客户',
+            };
+          }
+          try {
+            const result = patient.convertExternalContact({
+              externalUserId,
+              advisorId: record.id,
+              ...(contact.name ? { nickname: contact.name } : {}),
+              ...(contact.remark ? { remark: contact.remark } : {}),
+              ...(contact.avatar ? { avatar: contact.avatar } : {}),
+            });
+            return {
+              ok: true as const,
+              patientId: result.patient.id,
+              displayName: result.patient.displayName,
+              created: result.created,
+            };
+          } catch (error) {
+            log(`单聊设为客户失败：${error instanceof Error ? error.message : 'UNKNOWN'}`);
+            return {
+              ok: false as const,
+              status: 502,
+              code: 'CONVERT_FAILED',
+              message: '设为客户失败，请稍后重试',
+            };
+          }
+        },
         resolveAdvisor: (wecomUserId) =>
           advisorView(
             ctx
@@ -284,6 +403,8 @@ export function apply(ctx: DshSidebarContext, rawConfig: unknown): void {
                 if (bindings.length === 0) return [];
                 const names = new Map<string, string>();
                 for (const group of patient?.listGroups() ?? []) {
+                  // 单聊转化生成的合成通道不算服务群，速览不展示
+                  if (group.kind === 'dm') continue;
                   if (group.id && group.name) names.set(group.id, group.name);
                 }
                 return bindings

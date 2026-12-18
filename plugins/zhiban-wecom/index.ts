@@ -233,6 +233,10 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
   let archiveRef: ArchivePort | undefined;
   /** #106：运行时服务群名单；控制台「开始服务 / 移出服务」改它 */
   let registryRef: ServiceGroupRegistry | undefined;
+  /** #106：客户群自动发现；控制台「立即扫描客户群」用它手动触发一轮 */
+  let discoveryRef: GroupDiscovery | undefined;
+  /** 客户联系 API：控制台「微信客户」页用它列当前账号名下的外部联系人 */
+  let groupInfoRef: GroupInfoClient | undefined;
   const requireService = (): C2Service => {
     if (!serviceRef) throw new Error('WECOM_SERVICE_NOT_READY');
     return serviceRef;
@@ -384,6 +388,7 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
         inboundMessageIds: input.inboundMessageIds,
         mediaIds: input.mediaIds,
         videoPath: input.videoPath,
+        groupName: input.groupName,
         channel: input.channel,
         dmCustomerId: input.dmCustomerId,
         mediaKinds: input.mediaKinds,
@@ -719,6 +724,22 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
     listServiceGroupRooms() {
       return registryRef?.roomIds() ?? [];
     },
+    /**
+     * 客户联系 API：列出某个企微成员名下的外部联系人（个人微信客户）。
+     * 未配置凭据或成员不在客户联系可见范围时返回 `{ ok:false, reason }`。
+     */
+    async listExternalContacts(wecomUserId: string) {
+      if (!groupInfoRef) return { ok: false as const, reason: 'NOT_CONFIGURED' as const };
+      return groupInfoRef.listExternalContacts(wecomUserId);
+    },
+    /**
+     * #106：控制台「立即扫描客户群」：立刻跑一轮客户群发现，不等 5 分钟定时器。
+     * 自动发现未启用（缺客户联系凭据或配置关闭）或企微域未就绪时抛错。
+     */
+    async scanServiceGroupsNow() {
+      if (!discoveryRef) throw new Error('DISCOVERY_UNAVAILABLE');
+      return discoveryRef.scanOnce();
+    },
     /** 手动暂停：只改顾问状态，不再推送草稿；恢复走 restoreAdvisor。 */
     pauseAdvisor(advisorId: string) {
       const advisor = serviceRef?.store.getAdvisor(advisorId);
@@ -786,7 +807,7 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
       | { patientId: string; groupId: string; roomId: string; displayName: string }
       | undefined;
     /** #159：服务状态是存档白名单的源头；旧版本患者域可能没有该方法 */
-    listGroups?(): Array<{ roomId: string; status?: string }>;
+    listGroups?(): Array<{ roomId: string; status?: string; kind?: 'dm' }>;
   } | undefined => ctx.get('zhibanPatient');
   const patientSink: PatientSink = {
     observeRooms: (rooms) => patientApi()?.observeRooms(rooms),
@@ -843,6 +864,7 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
         clock,
         logger: log,
       });
+      groupInfoRef = groupInfo;
       if (!groupInfo.enabled) {
         log('群昵称查询未启用：缺少 contactSecret / corpId，成员显示 id 尾号');
       }
@@ -1233,6 +1255,7 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
               logger: log,
             })
           : undefined;
+      discoveryRef = discovery;
       if (config.serviceGroupDiscovery.enabled && !groupInfo.enabled) {
         log('服务群自动发现未启用：缺少 contactSecret / corpId');
       }
@@ -1240,7 +1263,10 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
       // #159：患者域的服务状态是白名单源头。控制台切换状态会实时同步白名单，
       // 但沙盒预置或企微域离线期间的状态变更不走那条路径——每轮轮询前对齐兜底
       const reconcileFromPatient = () => {
-        const groups = patientApi()?.listGroups?.() ?? [];
+        // 单聊转化出来的合成通道（kind=dm）不进存档白名单：单聊由单聊链路单独拉取
+        const groups = (patientApi()?.listGroups?.() ?? []).filter(
+          (group) => group.kind !== 'dm',
+        );
         const active = groups.filter(
           (group) => group.status === 'serving' || group.status === 'collect_only',
         ).length;
@@ -1292,6 +1318,8 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
         promiseRef = undefined;
         acknowledgeRef = undefined;
         registryRef = undefined;
+        discoveryRef = undefined;
+        groupInfoRef = undefined;
         await domain.close();
         log('已停止并落盘');
       };
@@ -1300,6 +1328,8 @@ export function apply(ctx: DshPluginContext, rawConfig: unknown): void {
       serviceRef = undefined;
       botRef = undefined;
       registryRef = undefined;
+      discoveryRef = undefined;
+      groupInfoRef = undefined;
       await domain.close();
       throw error;
     }

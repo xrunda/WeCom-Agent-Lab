@@ -224,8 +224,8 @@ describe('#59 数据与安全', () => {
 
     fireEvent.click(await screen.findByText('张女士'));
     expect(await screen.findByRole('tab', { name: '记忆' })).toBeInTheDocument();
-    const exportButton = await screen.findByRole('button', { name: /导出服务记录/ });
-    fireEvent.click(exportButton);
+    fireEvent.click(await screen.findByRole('button', { name: /操作/ }));
+    fireEvent.click(await screen.findByText('导出服务记录'));
 
     expect(await screen.findByText('导出服务记录 PDF')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^导\s*出$/ }));

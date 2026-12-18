@@ -83,6 +83,9 @@ export class FakeSessions implements PatientSessionPort {
 export interface FakeEnqueue {
   advisorId: string;
   groupRoomId: string;
+  groupName?: string;
+  channel?: 'group' | 'dm';
+  dmCustomerId?: string;
   patientId: string;
   customerId: string;
   customerName: string;

@@ -43,6 +43,8 @@ export interface EnqueueDraftInput {
   id?: string;
   advisorId: string;
   groupRoomId: string;
+  /** 群展示名：单聊草稿没有对应服务群（无群转客户）时用它，避免查群失败 */
+  groupName?: string;
   groupNameSource?: GroupNameSource;
   groupMembers?: string[];
   customerId: string;
@@ -169,12 +171,15 @@ export class C2Service {
 
   enqueueDraft(input: EnqueueDraftInput): Draft {
     const group = this.store.getGroup(input.groupRoomId);
-    if (!group) throw new Error(`GROUP_NOT_FOUND ${input.groupRoomId}`);
-    if (group.status !== 'mapped') throw new Error(`GROUP_NOT_MAPPED ${input.groupRoomId}`);
-    if (group.advisorId !== input.advisorId) {
-      throw new Error(
-        `ADVISOR_MISMATCH group=${input.groupRoomId} expected=${group.advisorId} got=${input.advisorId}`,
-      );
+    const dm = input.channel === 'dm';
+    if (!group && !dm) throw new Error(`GROUP_NOT_FOUND ${input.groupRoomId}`);
+    if (group) {
+      if (group.status !== 'mapped') throw new Error(`GROUP_NOT_MAPPED ${input.groupRoomId}`);
+      if (group.advisorId !== input.advisorId) {
+        throw new Error(
+          `ADVISOR_MISMATCH group=${input.groupRoomId} expected=${group.advisorId} got=${input.advisorId}`,
+        );
+      }
     }
     if (!this.store.getAdvisor(input.advisorId)) {
       throw new Error(`ADVISOR_NOT_FOUND ${input.advisorId}`);
@@ -191,7 +196,7 @@ export class C2Service {
       id: input.id ?? this.nextDraftId(),
       advisorId: input.advisorId,
       groupRoomId: input.groupRoomId,
-      groupName: group.name,
+      groupName: group?.name ?? input.groupName ?? input.customerName,
       groupNameSource: input.groupNameSource,
       groupMembers: input.groupMembers,
       customerId: input.customerId,

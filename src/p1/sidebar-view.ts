@@ -188,6 +188,8 @@ export interface SidebarContextView {
     served: boolean;
     /** 未接入的原因，可直接展示给顾问 */
     reason?: 'GROUP_NOT_FOUND' | 'DM_NOT_SUPPORTED' | 'NOT_BOUND';
+    /** 单聊：还没有客户档案，且当前账号可建档（有企微身份）时可一键设为客户 */
+    canConvert?: boolean;
     lastObservedAt: number | null;
   };
   pending: {
@@ -259,6 +261,8 @@ export function buildSidebarContext(
     const convKey = dmConvKey(staffUserId, externalUserId);
     const canRead = advisor.permissions.includes('patient.read');
     const patient = deps.patientForExternal?.(externalUserId);
+    // 单聊联系人还没有客户档案：给「设为客户」入口（真正校验/建档在接口层做）
+    const canConvert = !patient && Boolean(advisor.wecomUserId);
     const items = deps.openItems(convKey);
     const newest = items.reduce<PendingItem | undefined>(
       (latest, item) => (!latest || item.lastAt > latest.lastAt ? item : latest),
@@ -280,6 +284,7 @@ export function buildSidebarContext(
         key: convKey,
         name: canRead ? (patient?.displayName ?? null) : null,
         served: true,
+        ...(canConvert ? { canConvert: true } : {}),
         lastObservedAt: deps.lastObservedAt(convKey) ?? null,
       },
       pending: {

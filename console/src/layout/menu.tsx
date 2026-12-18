@@ -18,6 +18,7 @@ import {
   TeamOutlined,
   ThunderboltOutlined,
   UserOutlined,
+  WechatOutlined,
 } from '@ant-design/icons';
 import type { MenuDataItem } from '@ant-design/pro-components';
 
@@ -57,6 +58,7 @@ export function buildMenuItems(term: string): MenuDataItem[] {
       name: '客户运营',
       children: [
         { path: '/groups', name: '服务群', icon: <TeamOutlined /> },
+        { path: '/external-contacts', name: '微信客户', icon: <WechatOutlined /> },
         { path: '/checkins', name: '健康打卡', icon: <CheckCircleOutlined />, soon: true },
       ],
     },
@@ -165,6 +167,12 @@ export function buildPageMeta(term: string): PageMeta[] {
       path: '/groups',
       title: '服务群',
       description: '服务群发现、绑定与服务状态管理。',
+      tier: 'A',
+    },
+    {
+      path: '/external-contacts',
+      title: '微信客户',
+      description: '当前企微账号名下的个人微信客户，勾选后设为客户 Agent。',
       tier: 'A',
     },
     {

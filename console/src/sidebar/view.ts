@@ -70,6 +70,8 @@ export interface ViewHandlers {
   onClose?: (id: string, reason: 'handled' | 'dismissed' | 'transferred') => void;
   /** 跳过一条没有待回复条目的草稿；已发送由存档自动判定，不需要手动标记 */
   onSkipDraft?: (draftId: string) => void;
+  /** 单聊「设为客户」 */
+  onConvertDm?: () => void;
   /** 埋点：复制、查看等；失败由 api 层吞掉 */
   onEvent?: (event: 'sidebar.open' | 'pending.view' | 'pending.copy_excerpt' | 'draft.copy', itemId?: string) => void;
   /** 控制台地址；只有配置了才显示入口 */
@@ -288,10 +290,18 @@ function profileCard(data: SidebarContextData, consoleUrl?: string): string {
   const profile = data.profile;
   if (!profile || !profile.bound) {
     const unbound = data.conv.kind === 'dm' ? '本会话还没有绑定客户档案' : '本群还没有绑定客户档案';
+    const convert =
+      data.conv.kind === 'dm' && data.conv.canConvert
+        ? `<div class="dm-convert">
+             <p class="sub">设为客户后，之后发来的消息会进入客户 Agent，自动生成回复草稿。</p>
+             <button type="button" class="convert-btn" data-convert-dm>设为客户</button>
+           </div>`
+        : '';
     return `
       <section class="card">
         <div class="card-head"><h2>客户速览</h2></div>
         <p class="sub">${unbound}</p>
+        ${convert}
         ${consoleLink(consoleUrl)}
       </section>`;
   }
@@ -485,6 +495,15 @@ function bind(root: HTMLElement, handlers: ViewHandlers): void {
         const hint = item?.querySelector('.copy-hint');
         if (hint instanceof HTMLElement) hint.hidden = false;
       });
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-convert-dm]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = '正在设为客户…';
+      handlers.onConvertDm?.();
     });
   });
 

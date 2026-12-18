@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_QUEUE_CONFIG } from '../src/c2/queue.ts';
 import type { C2Service } from '../src/c2/service.ts';
 import type { ServiceConfig } from '../src/c2/service.ts';
-import { setup } from './helpers.ts';
+import { bindDefaultAdvisor, setup } from './helpers.ts';
 
 function prepare(config?: ServiceConfig) {
   const ctx = setup(config);
@@ -25,6 +25,28 @@ function enqueue(service: C2Service, id: string, body = `这是 ${id} 的回复�
     body,
   });
 }
+
+test('单聊草稿没有对应服务群也能入队，并记录 groupName 与 dmCustomerId', () => {
+  const { service, store } = setup();
+  bindDefaultAdvisor(service);
+  const draft = service.enqueueDraft({
+    advisorId: 'a1',
+    groupRoomId: 'dm:pat_1',
+    groupName: '张女士',
+    channel: 'dm',
+    dmCustomerId: 'woCustomer',
+    customerId: 'woCustomer',
+    customerName: '张女士',
+    inboundMessageId: 'in_dm',
+    inboundSummary: '（单聊）早餐吃了什么',
+    body: '这是单聊回复正文，内容足够长以便匹配。',
+  });
+  assert.equal(draft.groupRoomId, 'dm:pat_1');
+  assert.equal(draft.groupName, '张女士');
+  assert.equal(draft.channel, 'dm');
+  assert.equal(draft.dmCustomerId, 'woCustomer');
+  assert.equal(store.getDraft(draft.id)?.groupName, '张女士');
+});
 
 test('#37 命中规则随草稿落库，改稿后按新结果更新', () => {
   const { service, store } = prepare();

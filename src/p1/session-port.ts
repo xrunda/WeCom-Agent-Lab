@@ -31,6 +31,8 @@ export interface PatientSessionPort {
 export interface EnqueueAgentDraftInput {
   advisorId: string;
   groupRoomId: string;
+  /** 草稿上的展示群名；单聊草稿没有真实服务群时也由这里带上 */
+  groupName?: string;
   patientId: string;
   customerId: string;
   customerName: string;

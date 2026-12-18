@@ -379,6 +379,149 @@ export class PatientService {
     return patient;
   }
 
+  /**
+   * 单聊外部联系人 → 客户 Agent 患者（无服务群）。
+   *
+   * 用客户联系 API 拿到外部联系人 id 后建档（已存在则复用）；如果患者还
+   * 没有可路由的 serving 通道，就建一条 kind='dm' 的「单聊会话」并绑定为
+   * 主服务通道。单聊消息、草稿、核验、饮食/体征/记忆工具都复用现有服务链路。
+   */
+  convertExternalContact(input: {
+    externalUserId: string;
+    advisorId?: string;
+    nickname?: string;
+    remark?: string;
+    avatar?: string;
+  }): { patient: Patient; created: boolean } {
+    const externalUserId = input.externalUserId.trim();
+    if (externalUserId === '') throw new Error('EXTERNAL_USER_ID_REQUIRED');
+    if (input.advisorId !== undefined && !this.store.getAdvisor(input.advisorId)) {
+      throw new Error(`ADVISOR_NOT_FOUND ${input.advisorId}`);
+    }
+    const now = this.clock.now();
+    const nickname = input.nickname?.trim() || undefined;
+    const remark = input.remark?.trim() || undefined;
+    const avatar = input.avatar?.trim() || undefined;
+    let patient = this.store.findPatientByExternalId(externalUserId);
+    let created = false;
+    if (!patient) {
+      created = true;
+      patient = this.createPatient({
+        displayName: nickname || remark || `外部成员 ${tailId(externalUserId)}`,
+        externalUserId,
+        ...(input.advisorId ? { advisorId: input.advisorId } : {}),
+        consent: 'unknown',
+        identityStatus: 'confirmed',
+        identitySource: 'manual',
+        identityConfirmedAt: now,
+      });
+    }
+    let changed = created;
+    if (created) {
+      // createPatient 会把 displayName 塞进 nickname；有备注/无昵称时按真实字段重算
+      if (nickname) patient.nickname = nickname;
+      else delete patient.nickname;
+      if (remark) patient.remark = remark;
+      if (avatar) patient.avatar = avatar;
+    } else {
+      if (nickname && !patient.nickname) {
+        patient.nickname = nickname;
+        changed = true;
+      }
+      if (remark && !patient.remark) {
+        patient.remark = remark;
+        changed = true;
+      }
+      if (avatar && !patient.avatar) {
+        patient.avatar = avatar;
+        changed = true;
+      }
+    }
+    if (input.advisorId && !patient.advisorId) {
+      patient.advisorId = input.advisorId;
+      changed = true;
+    }
+    if (patient.identityStatus !== 'confirmed') {
+      patient.identityStatus = 'confirmed';
+      patient.identitySource = 'manual';
+      patient.identityConfirmedAt = now;
+      changed = true;
+    }
+    if (changed) {
+      patient.displayName = displayNameOf(patient);
+      patient.updatedAt = now;
+      this.store.savePatient(patient);
+    }
+    this.ensureDmChannel(patient, input.advisorId ?? patient.advisorId);
+    this.audit(
+      'console',
+      'patient.convert_external',
+      patient.id,
+      `external=${tailId(externalUserId)}${created ? ' created' : ''}`,
+    );
+    return { patient, created };
+  }
+
+  /** 确保患者有一条 serving 且已分配顾问的通道；没有则建合成单聊通道 */
+  private ensureDmChannel(patient: Patient, advisorId?: string): ManagedGroup {
+    const bindings = this.store
+      .listBindingsByPatient(patient.id)
+      .filter((binding) => binding.deletedAt === undefined);
+    for (const binding of bindings) {
+      const group = this.store.getGroup(binding.groupId);
+      if (!group || group.deletedAt !== undefined) continue;
+      if (group.status === 'serving' && group.advisorId) return group;
+    }
+    const now = this.clock.now();
+    const advisor = advisorId ? this.store.getAdvisor(advisorId) : undefined;
+    const group: ManagedGroup = {
+      id: this.store.nextId('grp'),
+      tenantId: this.tenantId,
+      roomId: `dm:${patient.id}`,
+      name: patient.displayName,
+      nameSource: 'manual',
+      status: 'serving',
+      ...(advisor ? { advisorId: advisor.id } : {}),
+      memberCount: advisor ? 2 : 1,
+      externalMemberCount: 1,
+      lastActiveAt: now,
+      demo: patient.demo,
+      kind: 'dm',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.saveGroup(group);
+    this.bindPatient(group.id, patient.id, true);
+    if (patient.externalUserId) {
+      this.store.saveMember({
+        id: this.store.nextId('gm'),
+        tenantId: this.tenantId,
+        groupId: group.id,
+        externalUserId: patient.externalUserId,
+        externalUserIdTail: tailId(patient.externalUserId),
+        displayName: patient.displayName,
+        isExternal: true,
+        role: 'self',
+        consent: patient.consent,
+        lastActiveAt: now,
+      });
+    }
+    if (advisor) {
+      this.store.saveMember({
+        id: this.store.nextId('gm'),
+        tenantId: this.tenantId,
+        groupId: group.id,
+        displayName: advisor.name,
+        isExternal: false,
+        staffUserId: advisor.wecomUserId,
+        role: 'advisor',
+        consent: 'agreed',
+        lastActiveAt: now,
+      });
+    }
+    return group;
+  }
+
   updatePatient(
     patientId: string,
     patch: Partial<
@@ -423,6 +566,32 @@ export class PatientService {
     this.store.savePatient(patient);
     this.audit('admin', 'patient.delete', patient.id, 'ok');
     return patient;
+  }
+
+  /**
+   * 从客户 Agent 移除患者（只做软删除）：患者置为已删除/归档，并停用绑定
+   * 到他的合成单聊通道（kind='dm'），之后单聊消息不再路由；微信好友关系
+   * 不在本系统管理，不受影响；历史数据与审计保留。之后可从微信客户重新
+   * 设为客户。真实服务群的绑定与状态不改动。
+   */
+  removePatientFromAgent(patientId: string): Patient {
+    const patient = this.requirePatient(patientId);
+    const now = this.clock.now();
+    const deleted = this.deletePatient(patientId);
+    for (const binding of this.store.listBindingsByPatient(patientId)) {
+      if (binding.deletedAt !== undefined) continue;
+      const group = this.store.getGroup(binding.groupId);
+      if (!group || group.kind !== 'dm') continue;
+      binding.deletedAt = now;
+      this.store.saveBinding(binding);
+      if (group.deletedAt === undefined) {
+        group.status = 'disabled';
+        group.deletedAt = now;
+        group.updatedAt = now;
+        this.store.saveGroup(group);
+      }
+    }
+    return deleted;
   }
 
   // ---------- 慢病管理 ----------
@@ -768,7 +937,7 @@ export class PatientService {
   }
 
   resolveSpeaker(group: ManagedGroup, senderId: string): Speaker {
-    if (senderId.startsWith('wm')) {
+    if (senderId.startsWith('wm') || senderId.startsWith('wo')) {
       const member = this.store.findMember(group.id, senderId);
       return {
         id: senderId,

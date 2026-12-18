@@ -10,6 +10,7 @@ import AlertsPage from './pages/alerts/index.tsx';
 import DashboardPage from './pages/dashboard/index.tsx';
 import AdvisorsPage from './pages/advisors/index.tsx';
 import CheckinsPage from './pages/checkins/index.tsx';
+import ExternalContactsPage from './pages/external-contacts/index.tsx';
 import GroupsPage from './pages/groups/index.tsx';
 import KnowledgePage from './pages/knowledge/index.tsx';
 import { LoginPage } from './pages/login/LoginPage.tsx';
@@ -79,6 +80,7 @@ export default function App() {
           <Route path="/sandbox" element={<SandboxPage />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/groups" element={<GroupsPage />} />
+          <Route path="/external-contacts" element={<ExternalContactsPage />} />
           <Route path="/checkins" element={<CheckinsPage />} />
           <Route path="/advisors" element={<AdvisorsPage />} />
           <Route path="/shifts" element={<ShiftsPage />} />

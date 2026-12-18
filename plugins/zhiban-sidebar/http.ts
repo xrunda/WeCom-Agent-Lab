@@ -7,6 +7,8 @@
  * 认证：Cookie 里的签名令牌（由 #145 的企微 OAuth 回调签发）。
  * 未配置 Secret 时一律 401：宁可打不开，也不能裸奔。
  */
+import { appendFile } from 'node:fs/promises';
+
 import type { SidebarRuntimeApi } from './index.ts';
 import {
   SESSION_COOKIE,
@@ -88,6 +90,19 @@ export interface SidebarHttpOptions {
   /** 会话有效期（毫秒），默认 8 小时 */
   sessionTtlMs?: number;
   log?: (line: string) => void;
+  /** 侧边栏现场诊断日志落盘路径；未配置时只走 log 回调 */
+  diagLogFile?: string;
+  /**
+   * 单聊「设为客户」：校验当前联系人是该顾问的微信客户，并在患者域建档。
+   * 返回结构化结果，由接口层映射 HTTP 状态码。
+   */
+  convertDmCustomer?: (
+    advisor: SidebarAdvisor,
+    externalUserId: string,
+  ) => Promise<
+    | { ok: true; patientId: string; displayName: string; created: boolean }
+    | { ok: false; status?: number; code: string; message: string }
+  >;
   now?: () => number;
 }
 
@@ -244,6 +259,18 @@ export function registerSidebarHttp(webServer: SidebarWebServer, options: Sideba
     const method = (req.method ?? 'GET').toUpperCase();
 
     if (path === '/health' && method === 'GET') {
+      const dx = url.searchParams.get('dx');
+      if (dx) {
+        const safe = dx.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500);
+        if (safe !== '') {
+          const line = `${new Date(now()).toISOString()} ${safe}`;
+          options.log?.(`SDK 诊断：${safe}`);
+          if (options.diagLogFile) {
+            const file = options.diagLogFile;
+            void appendFile(file, `${line}\n`, 'utf8').catch(() => undefined);
+          }
+        }
+      }
       sendJson(res, 200, { ok: true, at: now() });
       return;
     }
@@ -357,6 +384,49 @@ export function registerSidebarHttp(webServer: SidebarWebServer, options: Sideba
           return;
         }
         throw error;
+      }
+      return;
+    }
+
+    if (path === '/dm/convert' && method === 'POST') {
+      if (!options.convertDmCustomer) {
+        sendJson(res, 503, { code: 'UNAVAILABLE', message: '设为客户功能暂不可用' });
+        return;
+      }
+      let body: unknown;
+      try {
+        const raw = await readBody(req);
+        body = raw === '' ? {} : JSON.parse(raw);
+      } catch {
+        sendJson(res, 400, { code: 'BAD_REQUEST', message: '请求体不是合法 JSON' });
+        return;
+      }
+      const externalUserId =
+        typeof (body as { externalUserId?: unknown })?.externalUserId === 'string'
+          ? (body as { externalUserId: string }).externalUserId.trim()
+          : '';
+      if (externalUserId === '' || externalUserId.length > 256) {
+        sendJson(res, 422, { code: 'VALIDATION_FAILED', message: '缺少微信联系人' });
+        return;
+      }
+      try {
+        const result = await options.convertDmCustomer(advisor, externalUserId);
+        if (!result.ok) {
+          sendJson(res, result.status ?? 422, {
+            code: result.code,
+            message: result.message,
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          patientId: result.patientId,
+          displayName: result.displayName,
+          created: result.created,
+        });
+      } catch (error) {
+        options.log?.(`单聊设为客户失败：${error instanceof Error ? error.name : 'UNKNOWN'}`);
+        sendJson(res, 502, { code: 'CONVERT_FAILED', message: '设为客户失败，请稍后重试' });
       }
       return;
     }

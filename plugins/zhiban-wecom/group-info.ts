@@ -17,9 +17,20 @@ import { tailId } from '../../src/c2/redact.ts';
 const TOKEN_URL = 'https://qyapi.weixin.qq.com/cgi-bin/gettoken';
 const GROUPCHAT_URL = 'https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/get';
 const GROUPLIST_URL = 'https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/list';
+const EXTERNAL_LIST_URL = 'https://qyapi.weixin.qq.com/cgi-bin/externalcontact/list';
+const EXTERNAL_GET_URL = 'https://qyapi.weixin.qq.com/cgi-bin/externalcontact/get';
+const EXTERNAL_BATCH_URL = 'https://qyapi.weixin.qq.com/cgi-bin/externalcontact/batch/get_by_user';
 /** 单页上限；客户群列表按 cursor 翻页，最多翻 10 页（1000 个群） */
 const LIST_PAGE_SIZE = 100;
 const LIST_MAX_PAGES = 10;
+/** 外部联系人批量/详情接口分页上限 */
+const EXTERNAL_PAGE_SIZE = 100;
+const EXTERNAL_MAX_PAGES = 20;
+const EXTERNAL_DETAIL_CONCURRENCY = 4;
+/** token 失效错误码：清掉缓存 token，下次请求重新获取 */
+const TOKEN_ERRCODES = new Set([40014, 42001, 41001, 42009]);
+/** 权限/可见范围类错误码：重试无意义，直接按不可用处理 */
+const PRIVILEGE_ERRCODES = new Set([48002, 60011, 60111]);
 
 const DEFAULT_TTL_MS = 10 * 60_000;
 /** 90501 内部群、IP 未信任等失败同样缓存，避免每轮轮询都打接口 */
@@ -63,6 +74,44 @@ export interface GroupListResponse {
     owner?: string;
     status?: number;
     create_time?: number;
+  }>;
+  next_cursor?: string;
+}
+
+/** 客户联系 API：成员名下的外部联系人（个人微信客户）视图 */
+export interface ExternalContactItem {
+  externalUserId: string;
+  /** 客户自己的微信昵称 */
+  name?: string;
+  /** 我们给这个客户设的备注 */
+  remark?: string;
+  avatar?: string;
+  addedAt?: number;
+}
+
+export type ExternalContactsResult =
+  | { ok: true; items: ExternalContactItem[] }
+  | { ok: false; reason: 'NOT_CONFIGURED' | 'FORBIDDEN' | 'API_ERROR' };
+
+interface ExternalListResponse {
+  errcode?: number;
+  errmsg?: string;
+  external_userid?: string[];
+}
+
+interface ExternalSingleGetResponse {
+  errcode?: number;
+  errmsg?: string;
+  external_contact?: { external_userid?: string; name?: string; avatar?: string };
+  follow_user?: Array<{ userid?: string; remark?: string; createtime?: number }>;
+}
+
+interface ExternalBatchGetResponse {
+  errcode?: number;
+  errmsg?: string;
+  external_contact_list?: Array<{
+    external_contact?: { external_userid?: string; name?: string; avatar?: string };
+    follow_info?: { userid?: string; remark?: string; createtime?: number };
   }>;
   next_cursor?: string;
 }
@@ -116,6 +165,14 @@ export class GroupInfoClient {
   private listFailureUntil = 0;
   private readonly roomCache = new Map<string, RoomInfo & { expiresAt: number }>();
   private readonly failureCache = new Map<string, number>();
+  private readonly contactCache = new Map<
+    string,
+    { items: ExternalContactItem[]; expiresAt: number }
+  >();
+  private readonly contactFailureCache = new Map<
+    string,
+    { until: number; reason: 'API_ERROR' | 'FORBIDDEN' }
+  >();
 
   constructor(options: GroupInfoClientOptions) {
     this.corpId = options.corpId;
@@ -252,6 +309,199 @@ export class GroupInfoClient {
         `客户群列表查询异常：${error instanceof Error ? error.name : 'UNKNOWN'}`,
       );
       return undefined;
+    }
+  }
+
+  /**
+   * 成员名下的外部联系人（个人微信客户）列表，用于控制台「微信客户」页。
+   * 只读；任何失败返回 `{ ok:false, reason }`，不抛错、不把昵称/备注写日志。
+   * 结果按 userid 短时缓存，失败也做负缓存，避免页面反复刷新打接口。
+   */
+  async listExternalContacts(userId: string): Promise<ExternalContactsResult> {
+    const trimmed = userId.trim();
+    if (!this.enabled || trimmed === '') return { ok: false, reason: 'NOT_CONFIGURED' };
+    const now = this.clock.now();
+    const cached = this.contactCache.get(trimmed);
+    if (cached && cached.expiresAt > now) return { ok: true, items: cached.items };
+    const failed = this.contactFailureCache.get(trimmed);
+    if (failed && failed.until > now) return { ok: false, reason: failed.reason };
+
+    try {
+      const token = await this.accessToken();
+      if (!token) return this.failContacts(trimmed, now, 'API_ERROR');
+
+      // 优先走「批量获取客户详情」；不可用时回退 list + get 逐个补齐
+      const batch = await this.fetchExternalContactsBatch(token, trimmed);
+      if ('items' in batch) {
+        this.contactCache.set(trimmed, { items: batch.items, expiresAt: now + this.ttlMs });
+        this.contactFailureCache.delete(trimmed);
+        return { ok: true, items: batch.items };
+      }
+      if (batch.errcode !== undefined) {
+        if (PRIVILEGE_ERRCODES.has(batch.errcode)) {
+          return this.failContacts(trimmed, now, 'FORBIDDEN');
+        }
+        if (TOKEN_ERRCODES.has(batch.errcode)) {
+          return this.failContacts(trimmed, now, 'API_ERROR');
+        }
+      }
+
+      const listed = await this.fetchExternalIds(token, trimmed);
+      if (!('ids' in listed)) {
+        const reason =
+          listed.errcode !== undefined && PRIVILEGE_ERRCODES.has(listed.errcode)
+            ? 'FORBIDDEN'
+            : 'API_ERROR';
+        return this.failContacts(trimmed, now, reason);
+      }
+      const items = await this.fetchExternalDetails(token, trimmed, listed.ids);
+      this.contactCache.set(trimmed, { items, expiresAt: now + this.ttlMs });
+      this.contactFailureCache.delete(trimmed);
+      return { ok: true, items };
+    } catch (error) {
+      this.log(
+        `微信客户列表查询异常 user=${tailId(trimmed)}：` +
+          `${error instanceof Error ? error.name : 'UNKNOWN'}`,
+      );
+      return this.failContacts(trimmed, now, 'API_ERROR');
+    }
+  }
+
+  private failContacts(
+    userId: string,
+    now: number,
+    reason: 'API_ERROR' | 'FORBIDDEN',
+  ): ExternalContactsResult {
+    this.contactFailureCache.set(userId, { until: now + this.failureTtlMs, reason });
+    this.log(`微信客户列表不可用 user=${tailId(userId)} reason=${reason}`);
+    return { ok: false, reason };
+  }
+
+  private normalizeContact(
+    externalUserId: string,
+    contact?: { name?: string; avatar?: string },
+    follow?: { remark?: string; createtime?: number },
+  ): ExternalContactItem {
+    const name = contact?.name?.trim();
+    const remark = follow?.remark?.trim();
+    const avatar = contact?.avatar?.trim();
+    const addedAt =
+      typeof follow?.createtime === 'number' && follow.createtime > 0
+        ? follow.createtime * 1000
+        : undefined;
+    return {
+      externalUserId,
+      ...(name ? { name } : {}),
+      ...(remark ? { remark } : {}),
+      ...(avatar ? { avatar } : {}),
+      ...(addedAt ? { addedAt } : {}),
+    };
+  }
+
+  private async fetchExternalContactsBatch(
+    token: string,
+    userId: string,
+  ): Promise<{ items: ExternalContactItem[] } | { errcode?: number }> {
+    const seen = new Map<string, ExternalContactItem>();
+    let cursor = '';
+    for (let page = 0; page < EXTERNAL_MAX_PAGES; page += 1) {
+      const body: Record<string, unknown> = {
+        userid_list: [userId],
+        limit: EXTERNAL_PAGE_SIZE,
+      };
+      if (cursor !== '') body.cursor = cursor;
+      const res = await this.fetchImpl(
+        `${EXTERNAL_BATCH_URL}?access_token=${encodeURIComponent(token)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(this.timeoutMs),
+        },
+      );
+      const data = (await res.json()) as ExternalBatchGetResponse;
+      const code = data.errcode ?? 0;
+      if (code !== 0) {
+        if (TOKEN_ERRCODES.has(code)) this.token = undefined;
+        return { errcode: code };
+      }
+      for (const row of data.external_contact_list ?? []) {
+        const id = row.external_contact?.external_userid?.trim();
+        if (!id || seen.has(id)) continue;
+        seen.set(id, this.normalizeContact(id, row.external_contact, row.follow_info));
+      }
+      const next = data.next_cursor?.trim();
+      if (!next || next === cursor) break;
+      cursor = next;
+    }
+    return { items: [...seen.values()] };
+  }
+
+  private async fetchExternalIds(
+    token: string,
+    userId: string,
+  ): Promise<{ ids: string[] } | { errcode?: number }> {
+    const url = new URL(EXTERNAL_LIST_URL);
+    url.searchParams.set('access_token', token);
+    url.searchParams.set('userid', userId);
+    const res = await this.fetchImpl(url.toString(), {
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    const data = (await res.json()) as ExternalListResponse;
+    const code = data.errcode ?? 0;
+    if (code !== 0) {
+      if (TOKEN_ERRCODES.has(code)) this.token = undefined;
+      return { errcode: code };
+    }
+    const ids = [
+      ...new Set(
+        (data.external_userid ?? [])
+          .map((item) => item.trim())
+          .filter((item) => item !== ''),
+      ),
+    ];
+    return { ids };
+  }
+
+  private async fetchExternalDetails(
+    token: string,
+    userId: string,
+    ids: string[],
+  ): Promise<ExternalContactItem[]> {
+    const items: ExternalContactItem[] = [];
+    for (let index = 0; index < ids.length; index += EXTERNAL_DETAIL_CONCURRENCY) {
+      const chunk = ids.slice(index, index + EXTERNAL_DETAIL_CONCURRENCY);
+      const details = await Promise.all(
+        chunk.map((externalUserId) => this.fetchExternalDetail(token, userId, externalUserId)),
+      );
+      items.push(...details);
+    }
+    return items;
+  }
+
+  private async fetchExternalDetail(
+    token: string,
+    userId: string,
+    externalUserId: string,
+  ): Promise<ExternalContactItem> {
+    try {
+      const url = new URL(EXTERNAL_GET_URL);
+      url.searchParams.set('access_token', token);
+      url.searchParams.set('external_userid', externalUserId);
+      const res = await this.fetchImpl(url.toString(), {
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      const data = (await res.json()) as ExternalSingleGetResponse;
+      const code = data.errcode ?? 0;
+      if (code !== 0) {
+        if (TOKEN_ERRCODES.has(code)) this.token = undefined;
+        return { externalUserId };
+      }
+      const follow =
+        data.follow_user?.find((item) => item.userid === userId) ?? data.follow_user?.[0];
+      return this.normalizeContact(externalUserId, data.external_contact, follow);
+    } catch {
+      return { externalUserId };
     }
   }
 

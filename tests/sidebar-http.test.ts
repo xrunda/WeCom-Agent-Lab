@@ -3,6 +3,9 @@
  * 用假 webServer 与假请求响应，不启动监听。
  */
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import type { PendingItem } from '../src/p1/sidebar.ts';
@@ -95,6 +98,14 @@ function boot(
       draftId: string,
       action: 'sent' | 'skipped',
     ) => Promise<void> | void;
+    diagLogFile?: string;
+    convertDmCustomer?: (
+      advisor: SidebarAdvisor,
+      externalUserId: string,
+    ) => Promise<
+      | { ok: true; patientId: string; displayName: string; created: boolean }
+      | { ok: false; status?: number; code: string; message: string }
+    >;
   } = {},
 ) {
   const captured: Captured[] = [];
@@ -123,6 +134,8 @@ function boot(
       api,
       sessionSecret: SECRET,
       now: () => NOW,
+      ...(options.diagLogFile ? { diagLogFile: options.diagLogFile } : {}),
+      ...(options.convertDmCustomer ? { convertDmCustomer: options.convertDmCustomer } : {}),
       acknowledgeDraft: (advisor, draftId, action) => {
         acks.push({ draftId, action, advisorId: advisor.id });
         return options.acknowledge?.(advisor, draftId, action);
@@ -418,4 +431,64 @@ test('#149 埋点接口同样需要登录', async () => {
   });
   assert.equal(result.status, 401);
   assert.equal(events.length, 0);
+});
+
+
+test('health 接收前端 SDK 诊断并落盘，控制字符会被替换', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sidebar-diag-'));
+  try {
+    const file = join(dir, 'diag.log');
+    const { route } = boot([item()], { diagLogFile: file });
+    const result = await call(route, {
+      url: '/zhiban/sidebar/health?dx=conv%3Dchat%5Berr%3DgetCurExternalContact%3Afail%5D%0Ainjected',
+    });
+    assert.equal(result.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const text = await readFile(file, 'utf8');
+    assert.match(text, /getCurExternalContact:fail/);
+    assert.match(text, /\] injected/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('单聊设为客户接口：鉴权、参数校验并映射建档结果', async () => {
+  const calls: Array<{ advisorId: string; externalUserId: string }> = [];
+  const { route } = boot([], {
+    convertDmCustomer: async (advisor, externalUserId) => {
+      calls.push({ advisorId: advisor.id, externalUserId });
+      return { ok: true, patientId: 'pat_new', displayName: '汪星', created: true };
+    },
+  });
+  const ok = await call(route, {
+    method: 'POST',
+    url: '/zhiban/sidebar/dm/convert',
+    headers: { cookie: cookie('adv_1'), 'content-type': 'application/json' },
+    body: JSON.stringify({ externalUserId: 'wm_star' }),
+  });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, {
+    ok: true,
+    patientId: 'pat_new',
+    displayName: '汪星',
+    created: true,
+  });
+  assert.deepEqual(calls, [{ advisorId: 'adv_1', externalUserId: 'wm_star' }]);
+
+  const unauth = await call(route, {
+    method: 'POST',
+    url: '/zhiban/sidebar/dm/convert',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ externalUserId: 'wm_star' }),
+  });
+  assert.equal(unauth.status, 401);
+
+  const bad = await call(route, {
+    method: 'POST',
+    url: '/zhiban/sidebar/dm/convert',
+    headers: { cookie: cookie('adv_1'), 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(bad.status, 422);
 });

@@ -3178,3 +3178,151 @@ test('#186 密码登录验证码：开启后必须带有效验证码，且一次
     'INVALID_CREDENTIALS',
   );
 });
+
+test('微信客户：列出当前企微账号的外部联系人，可批量设为客户并写审计', async () => {
+  const { ctx, call } = await start();
+  const admin = await login(call, 'admin', ADMIN_PASSWORD);
+  const accounts = (await call('GET', '/zhiban/api/accounts', { cookie: admin.cookie })).json() as {
+    items: Array<{ id: string; username: string }>;
+  };
+  const adminAccount = accounts.items.find((item) => item.username === 'admin');
+  assert.ok(adminAccount);
+  const bound = await call('PATCH', `/zhiban/api/accounts/${adminAccount.id}`, {
+    cookie: admin.cookie,
+    body: { wecomUserId: 'LiGuang' },
+  });
+  assert.equal(bound.status, 200);
+
+  const convertedCalls: unknown[] = [];
+  const removedCalls: string[] = [];
+  const existingPatient = {
+    id: 'pat_2',
+    tenantId: 'tn_test',
+    displayName: '老客户',
+    externalUserId: 'wo_cust_2',
+    tags: [],
+    consent: 'unknown',
+    status: 'serving',
+    demo: false,
+    accompaniedSince: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    deletedAt: null,
+  };
+  Object.assign(ctx.patientApi, {
+    listPatients: () => [existingPatient],
+    getPatientAdmin: (id: string) => (id === 'pat_2' ? existingPatient : undefined),
+    listAdvisors: () => [{ id: 'adv_1', wecomUserId: 'LiGuang', name: '顾问' }],
+    convertExternalContact: (input: {
+      externalUserId: string;
+      advisorId?: string;
+      nickname?: string;
+      remark?: string;
+    }) => {
+      convertedCalls.push(input);
+      const created = input.externalUserId === 'wo_cust_1';
+      return {
+        created,
+        patient: {
+          ...existingPatient,
+          id: created ? 'pat_new' : 'pat_2',
+          displayName: created ? '张阿姨' : '老客户',
+          externalUserId: input.externalUserId,
+        },
+      };
+    },
+    removePatientFromAgent: (patientId: string) => {
+      removedCalls.push(patientId);
+      return {
+        ...existingPatient,
+        id: patientId,
+        status: 'archived',
+        deletedAt: 1_700_000_000_100,
+        displayName: '已取消客户',
+      };
+    },
+  });
+  ctx.provide('zhibanWecomAdmin', {
+    releaseQueue: async () => ({ releasedDraftId: 'd', nextDraftId: null }),
+    restoreAdvisor: () => ({ id: 'adv_1', name: '顾问', status: 'active', consecutiveMisroutes: 0 }),
+    listExternalContacts: async (wecomUserId: string) => {
+      assert.equal(wecomUserId, 'LiGuang');
+      return {
+        ok: true,
+        items: [
+          { externalUserId: 'wo_cust_1', name: '张三', remark: '张阿姨' },
+          { externalUserId: 'wo_cust_2', name: '李四' },
+        ],
+      };
+    },
+  });
+
+  const listed = await call('GET', '/zhiban/api/external-contacts', { cookie: admin.cookie });
+  assert.equal(listed.status, 200);
+  const body = listed.json() as {
+    advisorId: string;
+    items: Array<{ externalUserId: string; converted: boolean; patientId?: string }>;
+  };
+  assert.equal(body.advisorId, 'adv_1');
+  assert.equal(body.items.length, 2);
+  assert.equal(body.items[0]!.converted, false);
+  assert.equal(body.items[1]!.converted, true);
+  assert.equal(body.items[1]!.patientId, 'pat_2');
+
+  const converted = await call('POST', '/zhiban/api/external-contacts/convert', {
+    cookie: admin.cookie,
+    body: { externalUserIds: ['wo_cust_1', 'wo_cust_2', 'wo_missing'] },
+  });
+  assert.equal(converted.status, 200);
+  const result = converted.json() as {
+    converted: Array<{ externalUserId: string; created: boolean }>;
+    skipped: Array<{ externalUserId: string; reason: string }>;
+  };
+  assert.deepEqual(
+    result.converted.map((item) => [item.externalUserId, item.created]),
+    [['wo_cust_1', true], ['wo_cust_2', false]],
+  );
+  assert.deepEqual(result.skipped, [{ externalUserId: 'wo_missing', reason: 'NOT_CONTACT' }]);
+  assert.deepEqual(convertedCalls[0], {
+    externalUserId: 'wo_cust_1',
+    advisorId: 'adv_1',
+    nickname: '张三',
+    remark: '张阿姨',
+  });
+
+  const audit = await call('GET', '/zhiban/api/audit?action=patient.convert', { cookie: admin.cookie });
+  assert.equal((audit.json() as { total: number }).total, 2);
+
+  // 从客户 Agent 移除：软删除患者 + 审计；不存在返回 404
+  const cancelled = await call('POST', '/zhiban/api/patients/pat_2/remove', {
+    cookie: admin.cookie,
+  });
+  assert.equal(cancelled.status, 200);
+  assert.deepEqual(cancelled.json(), { removed: true, patientId: 'pat_2' });
+  assert.deepEqual(removedCalls, ['pat_2']);
+  const cancelAudit = await call('GET', '/zhiban/api/audit?action=patient.remove_from_agent', {
+    cookie: admin.cookie,
+  });
+  assert.equal((cancelAudit.json() as { total: number }).total, 1);
+  const missing = await call('POST', '/zhiban/api/patients/pat_missing/remove', {
+    cookie: admin.cookie,
+  });
+  assert.equal(missing.status, 404);
+
+  // 只读账号不能设为客户
+  const created = await call('POST', '/zhiban/api/accounts', {
+    cookie: admin.cookie,
+    body: { username: 'viewer.ext', displayName: '只读', role: 'viewer', password: 'ViewerPass456' },
+  });
+  assert.equal(created.status, 201);
+  const viewer = await login(call, 'viewer.ext', 'ViewerPass456');
+  const denied = await call('POST', '/zhiban/api/external-contacts/convert', {
+    cookie: viewer.cookie,
+    body: { externalUserIds: ['wo_cust_1'] },
+  });
+  assert.equal(denied.status, 403);
+  const deniedCancel = await call('POST', '/zhiban/api/patients/pat_2/remove', {
+    cookie: viewer.cookie,
+  });
+  assert.equal(deniedCancel.status, 403);
+});

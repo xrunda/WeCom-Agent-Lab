@@ -19,6 +19,7 @@ import { CaptchaService } from '../../src/p1/captcha.ts';
 import { openRedlineAlertsFor } from '../../src/p1/advisor/alerts.ts';
 import { AlertService, parseAlertSource } from '../../src/p1/console-alerts.ts';
 import { ConsoleError } from '../../src/p1/console-error.ts';
+import { tailId } from '../../src/c2/redact.ts';
 import { ConsoleStore } from '../../src/p1/console-store.ts';
 import {
   ALL_PERMISSIONS,
@@ -177,6 +178,8 @@ interface PatientGroupViewLike {
   consent: { agreed: number; unknown: number; disagreed: number };
   lastActiveAt?: number;
   demo: boolean;
+  /** dm = 单聊客户转化的合成通道，服务群列表不展示 */
+  kind?: 'dm';
   createdAt: number;
   updatedAt: number;
 }
@@ -277,6 +280,16 @@ interface PatientApiLike {
     groupId: string,
     patch: { name?: string; status?: GroupServiceStatus; advisorId?: string },
   ): PatientGroupViewLike;
+  /** 微信客户转客户 Agent：建/复用患者并按需建合成单聊通道 */
+  convertExternalContact?(input: {
+    externalUserId: string;
+    advisorId?: string;
+    nickname?: string;
+    remark?: string;
+    avatar?: string;
+  }): { patient: Patient; created: boolean };
+  /** 从客户 Agent 移除患者：软删除患者并停用合成单聊通道 */
+  removePatientFromAgent?(patientId: string): Patient;
 }
 
 /** zhiban-wecom 暴露给控制台的队列 / 顾问操作 */
@@ -323,6 +336,27 @@ interface WecomAdminLike {
     actor?: string,
   ): { roomId: string; allowed: boolean };
   listServiceGroupRooms?(): string[];
+  /** #106：立即跑一轮客户群自动发现（控制台「立即扫描客户群」） */
+  scanServiceGroupsNow?(): Promise<{
+    listed: number;
+    added: number;
+    refreshed: number;
+    skipped: number;
+  }>;
+  /** 客户联系 API：列出某企微成员名下的外部联系人（个人微信客户） */
+  listExternalContacts?(wecomUserId: string): Promise<
+    | {
+        ok: true;
+        items: Array<{
+          externalUserId: string;
+          name?: string;
+          remark?: string;
+          avatar?: string;
+          addedAt?: number;
+        }>;
+      }
+    | { ok: false; reason: 'NOT_CONFIGURED' | 'FORBIDDEN' | 'API_ERROR' }
+  >;
 }
 
 /** zhiban-memory 的最小控制台读接口 */
@@ -1334,6 +1368,177 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
       }
     };
 
+    // ---------- 微信客户（个人微信外部联系人 → 客户 Agent） ----------
+
+    const requireWecomUserId = (actor: AuthActor): string => {
+      const wecomUserId = actor.account.wecomUserId?.trim();
+      if (!wecomUserId) {
+        throw new ConsoleError(
+          'VALIDATION_FAILED',
+          '当前账号未绑定企业微信身份，请先在账号页扫码绑定，或用企业微信扫码登录',
+        );
+      }
+      return wecomUserId;
+    };
+
+    const requireContactApi = (): WecomAdminLike => {
+      const admin = ctx.get<WecomAdminLike>('zhibanWecomAdmin');
+      if (!admin?.listExternalContacts) {
+        throw new ConsoleError('UPSTREAM_UNAVAILABLE', '微信客户列表暂不可用（企微插件未就绪）');
+      }
+      return admin;
+    };
+
+    const contactApiError = (reason: 'NOT_CONFIGURED' | 'FORBIDDEN' | 'API_ERROR'): ConsoleError =>
+      new ConsoleError(
+        'UPSTREAM_UNAVAILABLE',
+        reason === 'NOT_CONFIGURED'
+          ? '微信客户列表未启用：缺少客户联系凭据'
+          : reason === 'FORBIDDEN'
+            ? '当前企微账号没有「客户联系」权限，请管理员在企微后台检查可见范围'
+            : '微信客户列表查询失败，请稍后重试',
+      );
+
+    router.add(
+      'GET',
+      '/external-contacts',
+      async (rc) => {
+        const actor = tenantActor(rc);
+        const wecomUserId = requireWecomUserId(actor);
+        const contacts = await requireContactApi().listExternalContacts!(wecomUserId);
+        if (!contacts.ok) throw contactApiError(contacts.reason);
+        const patientApi = ctx.get<PatientApiLike>('zhibanPatient');
+        const patients = patientApi?.listPatients?.() ?? [];
+        const byExternal = new Map<string, Patient>();
+        for (const patient of patients) {
+          if (patient.externalUserId) byExternal.set(patient.externalUserId, patient);
+        }
+        const advisor = (patientApi?.listAdvisors?.() ?? []).find(
+          (item) => item.wecomUserId === wecomUserId,
+        );
+        const items = contacts.items.map((item) => {
+          const patient = byExternal.get(item.externalUserId);
+          return {
+            externalUserId: item.externalUserId,
+            name: item.name ?? null,
+            remark: item.remark ?? null,
+            avatar: item.avatar ?? null,
+            converted: patient !== undefined,
+            patientId: patient?.id ?? null,
+            patientName: patient?.displayName ?? null,
+          };
+        });
+        respond(rc, 200, { items, advisorId: advisor?.id ?? null });
+      },
+      { permission: 'patient.read' },
+    );
+
+    router.add(
+      'POST',
+      '/external-contacts/convert',
+      async (rc) => {
+        const actor = tenantActor(rc);
+        const wecomUserId = requireWecomUserId(actor);
+        const body = await rc.json<Record<string, unknown>>();
+        const raw = body.externalUserIds;
+        if (!Array.isArray(raw) || raw.length === 0 || raw.length > 50) {
+          throw new ConsoleError('VALIDATION_FAILED', '请选择 1–50 位要转为客户的微信联系人');
+        }
+        const ids = [
+          ...new Set(
+            raw
+              .map((item) => (typeof item === 'string' ? item.trim() : ''))
+              .filter((item) => item !== ''),
+          ),
+        ];
+        if (ids.length === 0) {
+          throw new ConsoleError('VALIDATION_FAILED', '请选择要转为客户的微信联系人');
+        }
+        if (ids.some((id) => !id.startsWith('wm') && !id.startsWith('wo'))) {
+          throw new ConsoleError('VALIDATION_FAILED', '联系人 id 非法');
+        }
+        const patientApi = ctx.get<PatientApiLike>('zhibanPatient');
+        if (!patientApi?.convertExternalContact) {
+          throw new ConsoleError('UPSTREAM_UNAVAILABLE', '患者域未就绪');
+        }
+        const advisor = (patientApi.listAdvisors?.() ?? []).find(
+          (item) => item.wecomUserId === wecomUserId,
+        );
+        if (!advisor) {
+          throw new ConsoleError('VALIDATION_FAILED', '当前企微账号未登记为顾问，无法设为客户');
+        }
+        const contacts = await requireContactApi().listExternalContacts!(wecomUserId);
+        if (!contacts.ok) throw contactApiError(contacts.reason);
+        const byId = new Map(contacts.items.map((item) => [item.externalUserId, item]));
+        const converted: Array<{
+          externalUserId: string;
+          patientId: string;
+          patientName: string;
+          created: boolean;
+        }> = [];
+        const skipped: Array<{ externalUserId: string; reason: string }> = [];
+        for (const id of ids) {
+          const contact = byId.get(id);
+          if (!contact) {
+            skipped.push({ externalUserId: id, reason: 'NOT_CONTACT' });
+            continue;
+          }
+          try {
+            const result = patientApi.convertExternalContact({
+              externalUserId: id,
+              advisorId: advisor.id,
+              ...(contact.name ? { nickname: contact.name } : {}),
+              ...(contact.remark ? { remark: contact.remark } : {}),
+              ...(contact.avatar ? { avatar: contact.avatar } : {}),
+            });
+            converted.push({
+              externalUserId: id,
+              patientId: result.patient.id,
+              patientName: result.patient.displayName,
+              created: result.created,
+            });
+            store.appendAudit(
+              auditRecord(config.tenantId, actor, 'patient.convert', 'patient', result.patient.id, {
+                externalTail: tailId(id),
+                created: result.created,
+                advisorId: advisor.id,
+              }),
+            );
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            skipped.push({
+              externalUserId: id,
+              reason: message.startsWith('ADVISOR_NOT_FOUND') ? 'ADVISOR_NOT_FOUND' : 'FAILED',
+            });
+          }
+        }
+        respond(rc, 200, { converted, skipped });
+      },
+      { permission: 'patient.write' },
+    );
+
+    // 从客户 Agent 移除：软删除患者并停用合成单聊通道；微信好友关系不变
+    router.add(
+      'POST',
+      '/patients/:id/remove',
+      async (rc) => {
+        const actor = tenantActor(rc);
+        const patientApi = ctx.get<PatientApiLike>('zhibanPatient');
+        if (!patientApi?.removePatientFromAgent) {
+          throw new ConsoleError('UPSTREAM_UNAVAILABLE', '患者域未就绪');
+        }
+        const patient = requirePatient(rc.params.id!);
+        const removed = patientApi.removePatientFromAgent(patient.id);
+        store.appendAudit(
+          auditRecord(config.tenantId, actor, 'patient.remove_from_agent', 'patient', removed.id, {
+            ...(patient.externalUserId ? { externalTail: tailId(patient.externalUserId) } : {}),
+          }),
+        );
+        respond(rc, 200, { removed: true, patientId: removed.id });
+      },
+      { permission: 'patient.write' },
+    );
+
     router.add(
       'GET',
       '/groups',
@@ -1346,7 +1551,7 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         const status = rc.query.get('status');
         const advisorId = rc.query.get('advisorId');
         const q = rc.query.get('q')?.trim().toLowerCase();
-        let items = patientApi.listGroups();
+        let items = patientApi.listGroups().filter((group) => group.kind !== 'dm');
         if (status) items = items.filter((group) => group.status === parseGroupStatus(status));
         if (advisorId) items = items.filter((group) => group.advisorId === advisorId);
         if (q) {
@@ -1381,6 +1586,41 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
         );
       },
       { permission: 'patient.read' },
+    );
+
+    // #106：立即扫描客户群：不等企微插件的 5 分钟定时器，立刻发现新群。
+    // 只做发现与候选登记，不会自动开始服务；新群仍需管理员选顾问与服务对象。
+    router.add(
+      'POST',
+      '/groups/discover',
+      async (rc) => {
+        const actor = tenantActor(rc);
+        const admin = ctx.get<WecomAdminLike>('zhibanWecomAdmin');
+        if (!admin?.scanServiceGroupsNow) {
+          throw new ConsoleError('UPSTREAM_UNAVAILABLE', '服务群自动发现未启用或企微插件未就绪');
+        }
+        let result: { listed: number; added: number; refreshed: number; skipped: number };
+        try {
+          result = await admin.scanServiceGroupsNow();
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (message === 'DISCOVERY_UNAVAILABLE') {
+            throw new ConsoleError(
+              'UPSTREAM_UNAVAILABLE',
+              '服务群自动发现未启用（缺少客户联系凭据或配置已关闭）',
+            );
+          }
+          throw error;
+        }
+        store.appendAudit(
+          auditRecord(config.tenantId, actor, 'group.discover', 'group', null, {
+            listed: result.listed,
+            added: result.added,
+          }),
+        );
+        respond(rc, 200, result);
+      },
+      { permission: 'patient.write' },
     );
 
     router.add(
@@ -1652,17 +1892,19 @@ export function apply(ctx: DshConsoleContext, rawConfig: unknown): void {
       const patients = api?.listPatients?.() ?? [];
       const advisors = api?.listAdvisors?.() ?? [];
       const mappedGroups = wecomReadApi()?.listGroups?.() ?? [];
-      const groups = (api?.listGroups?.() ?? []).map((group) => {
-        const mapped = mappedGroups.find((item) => item.roomId === group.roomId);
-        return {
-          id: group.id,
-          roomId: group.roomId,
-          name: group.name,
-          advisorId: group.advisorId ?? mapped?.advisorId,
-          status: group.status,
-          demo: group.demo,
-        };
-      });
+      const groups = (api?.listGroups?.() ?? [])
+        .filter((group) => group.kind !== 'dm')
+        .map((group) => {
+          const mapped = mappedGroups.find((item) => item.roomId === group.roomId);
+          return {
+            id: group.id,
+            roomId: group.roomId,
+            name: group.name,
+            advisorId: group.advisorId ?? mapped?.advisorId,
+            status: group.status,
+            demo: group.demo,
+          };
+        });
       return { patients, advisors, groups, bindings: api ? consoleBindings(api, patients) : [] };
     };
 

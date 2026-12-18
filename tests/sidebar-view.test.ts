@@ -628,3 +628,42 @@ test('单聊没有草稿时显示生成中占位', () => {
   assert.equal(view.pending.open[0]?.draftState?.state, 'generating');
   assert.equal(view.pending.open[0]?.hasDraft, false);
 });
+
+
+test('单聊还没有客户档案且账号有企微身份时给「设为客户」入口；已有档案不再给', () => {
+  const advisor = { id: 'adv_1', permissions: ['patient.read'], wecomUserId: 'LiGuang' };
+  const empty = deps({
+    openItems: () => [],
+    patientForExternal: () => undefined,
+    getPatient: () => undefined,
+  });
+  const unbound = buildSidebarContext(empty, advisor, { externalUserId: 'wm_new' });
+  assert.equal(unbound.conv.kind, 'dm');
+  assert.equal(unbound.conv.served, true);
+  assert.equal(unbound.conv.canConvert, true);
+  assert.equal(unbound.profile?.bound, false);
+
+  const bound = buildSidebarContext(
+    deps({
+      openItems: () => [],
+      patientForExternal: () => ({
+        id: 'pat_1',
+        displayName: '王阿姨',
+        tags: [],
+        consent: 'agreed',
+        identityStatus: 'confirmed',
+        lastActiveAt: NOW,
+      }),
+    }),
+    advisor,
+    { externalUserId: 'wm_a' },
+  );
+  assert.equal(bound.conv.canConvert, undefined);
+
+  // 没有企微身份时连会话都按未接入处理，不给入口
+  const noIdentity = buildSidebarContext(empty, { id: 'adv_1', permissions: ['patient.read'] }, {
+    externalUserId: 'wm_new',
+  });
+  assert.equal(noIdentity.conv.served, false);
+  assert.equal(noIdentity.conv.canConvert, undefined);
+});

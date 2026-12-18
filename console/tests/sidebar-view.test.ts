@@ -717,3 +717,43 @@ describe('速览结构稳定', () => {
     expect(titles).toEqual(['基础信息', '慢病档案']);
   });
 });
+
+
+describe('单聊一键设为客户入口', () => {
+  const unboundDm: SidebarContextData = {
+    ...data,
+    conv: {
+      kind: 'dm',
+      key: 'dm:LiGuang:wm_star',
+      name: null,
+      served: true,
+      canConvert: true,
+      lastObservedAt: null,
+    },
+    profile: null,
+  };
+
+  it('未绑定客户档案且可转换时显示「设为客户」按钮，点击后进入中态', () => {
+    const root = document.createElement('div');
+    const onConvertDm = vi.fn();
+    render(root, { kind: 'ready', data: unboundDm }, { onConvertDm });
+    expect(root.innerHTML).toContain('本会话还没有绑定客户档案');
+    const button = root.querySelector<HTMLButtonElement>('[data-convert-dm]');
+    expect(button).toBeTruthy();
+    expect(button!.textContent).toContain('设为客户');
+    button!.click();
+    expect(onConvertDm).toHaveBeenCalledTimes(1);
+    expect(button!.disabled).toBe(true);
+    expect(button!.textContent).toContain('正在设为客户');
+  });
+
+  it('没有 canConvert 时不显示入口', () => {
+    const root = document.createElement('div');
+    render(root, {
+      kind: 'ready',
+      data: { ...unboundDm, conv: { ...unboundDm.conv, canConvert: undefined } },
+    });
+    expect(root.querySelector('[data-convert-dm]')).toBeNull();
+    expect(root.innerHTML).toContain('本会话还没有绑定客户档案');
+  });
+});
