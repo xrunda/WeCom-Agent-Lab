@@ -24,6 +24,7 @@ import {
 } from '../plugins/zhiban-console-agent/sessions.ts';
 import { ConsoleAgentService } from '../plugins/zhiban-console-agent/service.ts';
 import {
+  buildConsoleAdminAgentsMd,
   buildConsoleAdminPrompt,
   buildConsoleAdminPersona,
 } from '../src/p1/console-agent/persona.ts';
@@ -212,6 +213,9 @@ test('人设与页面上下文提示词', () => {
   assert.match(persona, /运营助手/);
   assert.match(persona, /待确认/);
   assert.match(persona, /不提供医疗诊断/);
+  assert.match(persona, /这个我目前做不了/);
+  assert.match(persona, /最接近的可用能力/);
+  assert.match(buildConsoleAdminAgentsMd(), /这个我目前做不了/);
   assert.equal(buildConsoleAdminPrompt('把雁过留声移出'), '把雁过留声移出');
   const prompt = buildConsoleAdminPrompt('  把雁过留声移出  ', {
     path: '/patients',
