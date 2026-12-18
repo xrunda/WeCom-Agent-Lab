@@ -1,4 +1,4 @@
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ReloadOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
 import { App, Button, Col, Empty, Input, Row, Select, Space, Spin, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -7,6 +7,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth, useTerm } from '../../auth/AuthContext.tsx';
 import { listAdvisors, type Advisor } from '../../mock/advisors.ts';
 import { isMockMode } from '../../mock/http.ts';
+import { ConsoleAgentPanel } from '../../components/ConsoleAgentPanel/ConsoleAgentPanel.tsx';
+import type { ConsoleAgentPageContext } from '../../mock/console-agent.ts';
 import { listPatients, type Patient } from '../../mock/patients.ts';
 import { AgentDrawer } from './AgentDrawer.tsx';
 import { PatientCard } from './PatientCard.tsx';
@@ -29,6 +31,7 @@ export default function PatientsPage() {
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(urlPatientId);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   // 团队关注「客户消息无人跟进」深链：直接打开患者对话时间线。
   useEffect(() => {
@@ -75,6 +78,25 @@ export default function PatientsPage() {
 
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
 
+  const activePatient = useMemo(
+    () => patients.find((item) => item.id === activeId),
+    [patients, activeId],
+  );
+  const agentPageContext = useMemo<ConsoleAgentPageContext>(
+    () => ({
+      path: '/patients',
+      ...(activeId ? { patientId: activeId } : {}),
+      ...(activePatient ? { patientName: activePatient.displayName } : {}),
+    }),
+    [activeId, activePatient],
+  );
+  const handlePatientRemoved = useCallback(
+    (patientId: string) => {
+      if (activeId === patientId) closeDrawer();
+    },
+    [activeId, closeDrawer],
+  );
+
   return (
     <PageContainer
       header={{
@@ -108,6 +130,13 @@ export default function PatientsPage() {
             <Text type="secondary">共 {patients.length} 位</Text>
             <Button icon={<ReloadOutlined />} onClick={refresh}>
               刷新
+            </Button>
+            <Button
+              icon={<RobotOutlined />}
+              type={agentOpen ? 'primary' : 'default'}
+              onClick={() => setAgentOpen((value) => !value)}
+            >
+              运营助手
             </Button>
           </Space>
         </Space>
@@ -148,6 +177,14 @@ export default function PatientsPage() {
         initialTab={urlTab}
         onClose={closeDrawer}
         onChanged={refresh}
+      />
+
+      <ConsoleAgentPanel
+        open={agentOpen}
+        onClose={() => setAgentOpen(false)}
+        pageContext={agentPageContext}
+        onDataChanged={refresh}
+        onPatientRemoved={handlePatientRemoved}
       />
     </PageContainer>
   );
