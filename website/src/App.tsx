@@ -10,6 +10,7 @@ import { ManagementPage } from './pages/ManagementPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PricingPage } from './pages/PricingPage';
 import { ScenariosPage } from './pages/ScenariosPage';
+import { WecomPitchPage } from './pages/WecomPitchPage';
 
 function ScrollToAnchor() {
   const location = useLocation();
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/management" element={<ManagementPage />} />
         <Route path="/scenarios" element={<ScenariosPage />} />
         <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/wecom-sales-pitch" element={<WecomPitchPage />} />
         <Route path="/demo" element={<WecomRedirectPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
