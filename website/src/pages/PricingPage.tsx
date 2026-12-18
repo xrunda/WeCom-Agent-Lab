@@ -74,6 +74,10 @@ const FAQ = [
     a: '一位获得授权使用知伴的企业微信员工算一位顾问，含其负责的服务群和客户。控制台管理员账号不占顾问席位。',
   },
   {
+    q: '超过 5 个顾问席位怎么收费？',
+    a: `种子合作方案含 ${PLAN.seats} 个顾问席位；超出部分按 ${PLAN.extraSeatFee} 元 / 席位 / 月单独加购。控制台管理员账号不占顾问席位。`,
+  },
+  {
     q: '客户需要换软件吗？',
     a: '客户继续在微信客户群与顾问沟通。接入群会话需完成告知与同意流程，顾问本人确认并发送客户回复。',
   },
@@ -114,7 +118,7 @@ export function PricingPage() {
             </h2>
             <p className="price-card__note">种子合作参考价，实际报价及服务范围以双方确认的方案为准。</p>
             <p className="price-card__scope">
-              含 <strong>{PLAN.seats} 个顾问席位</strong>；控制台管理员账号不单独计费、不占顾问席位。
+              含 <strong>{PLAN.seats} 个顾问席位</strong>；超出 {PLAN.seats} 个席位可按 {PLAN.extraSeatFee} 元 / 席位 / 月单独加购；控制台管理员账号不单独计费、不占顾问席位。
             </p>
             <p className="price-card__scope price-card__scope--note">
               使用客户群服务，还需为每位顾问单独购买企微会话存档（参考 {PLAN.archiveFee} 元 / 人 / 年，付给企业微信）。
@@ -136,7 +140,7 @@ export function PricingPage() {
             <p className="eyebrow">方案范围</p>
             <h2>这个价格，包含下面这些能力。</h2>
             <p className="lede">
-              平台服务费按月包干，不按账号数、不按调用量、不设增购价目。下面列出的都是当前产品里可以演示、可以验收的能力。
+              平台服务费按月计费：含 {PLAN.seats} 个顾问席位，超出部分按 {PLAN.extraSeatFee} 元 / 席位 / 月单独加购；不按调用量计费。下面列出的都是当前产品里可以演示、可以验收的能力。
             </p>
           </div>
 
@@ -192,7 +196,7 @@ export function PricingPage() {
               没有开通存档的顾问，无法使用知伴的客户群服务；这笔费用需要先在企业微信管理后台购买，实际金额以购买页为准。
             </p>
           </div>
-          <div className="archive-fee__calc" aria-label="10 位顾问的企微存档费">
+          <div className="archive-fee__calc" aria-label={`${PLAN.seats} 位顾问的企微存档费`}>
             <p className="archive-fee__label">{PLAN.seats} 位顾问的企微存档费</p>
             <p className="archive-fee__formula">{PLAN.seats} 位顾问 × {PLAN.archiveFee} 元 / 人 / 年</p>
             <p className="archive-fee__total">≈ {ARCHIVE_EXAMPLE_TOTAL} 元 / 年</p>

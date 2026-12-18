@@ -24,15 +24,16 @@ describe('产品定价页', () => {
     expect(screen.getAllByRole('link', { name: '产品定价' }).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('展示种子合作参考价、10 个席位与企微存档必须另购', () => {
+  it('展示种子合作参考价、5 个席位、加购价与企微存档必须另购', () => {
     const { container } = renderPage();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('把平台服务费和企微存档费算清楚。');
-    expect(screen.getByText('¥19,800')).toBeInTheDocument();
+    expect(screen.getByText('¥1,980')).toBeInTheDocument();
     expect(screen.getByText('种子合作参考价，实际报价及服务范围以双方确认的方案为准。')).toBeInTheDocument();
 
     const scope = container.querySelector('.price-card__scope')?.textContent ?? '';
-    expect(scope).toContain('含 10 个顾问席位');
+    expect(scope).toContain('含 5 个顾问席位');
     expect(scope).toContain('控制台管理员账号不单独计费、不占顾问席位');
+    expect(scope).toContain('超出 5 个席位可按 500 元 / 席位 / 月单独加购');
 
     const note = container.querySelector('.price-card__scope--note')?.textContent ?? '';
     expect(note).toContain('还需为每位顾问单独购买企微会话存档');
@@ -55,9 +56,9 @@ describe('产品定价页', () => {
 
   it('企微存档费写明由企微收取、必须开通才能使用', () => {
     renderPage();
-    expect(screen.getByText('10 位顾问 × 900 元 / 人 / 年')).toBeInTheDocument();
-    expect(screen.getByText('≈ 9,000 元 / 年')).toBeInTheDocument();
-    expect(screen.getByText('付给企业微信 · 不含在 19,800 元 / 月的平台服务费内')).toBeInTheDocument();
+    expect(screen.getByText('5 位顾问 × 900 元 / 人 / 年')).toBeInTheDocument();
+    expect(screen.getByText('≈ 4,500 元 / 年')).toBeInTheDocument();
+    expect(screen.getByText('付给企业微信 · 不含在 1,980 元 / 月的平台服务费内')).toBeInTheDocument();
     expect(screen.getByText(/没有开通存档的顾问，无法使用知伴的客户群服务/)).toBeInTheDocument();
     expect(screen.queryByText(/示例金额/)).toBeNull();
   });
@@ -73,10 +74,10 @@ describe('产品定价页', () => {
     expect(screen.getByRole('link', { name: /查看方案包含什么/ })).toHaveAttribute('href', '#included');
   });
 
-  it('常见问题三条齐全', () => {
+  it('常见问题包含席位加购说明', () => {
     renderPage();
     const faq = screen.getByRole('heading', { level: 2, name: '常见问题' }).closest('section') as HTMLElement;
     const qs = within(faq).getAllByRole('term').map((el) => el.textContent);
-    expect(qs).toEqual(['怎样算一位顾问？', '客户需要换软件吗？', '合作怎么开始？']);
+    expect(qs).toEqual(['怎样算一位顾问？', '超过 5 个顾问席位怎么收费？', '客户需要换软件吗？', '合作怎么开始？']);
   });
 });
