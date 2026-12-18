@@ -57,4 +57,9 @@ export const PAGE_META: Record<string, PageMeta> = {
     title: '产品定价 · 知伴健康',
     description: '了解知伴健康种子合作方案、平台服务内容、企业微信会话存档费用与业务接入方式。',
   },
+  '/wecom-sales-pitch': {
+    path: '/wecom-sales-pitch',
+    title: '企业微信说明 · 知伴健康',
+    description: '为什么机构需要用企业微信承接健康服务，以及如何从个人微信私域平滑迁移。',
+  },
 };
