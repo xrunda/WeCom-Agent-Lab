@@ -1750,3 +1750,137 @@ Cookie 有效期与 `sessionTtlMs` 一致，默认 8 小时。日志不记录 co
 | `audit` | `at` + `action` | 手动关闭留痕 |
 
 开放条目不过期；关闭条目与 `seen` 记录保留 7 天后由 `prune` 清理。
+
+---
+
+## 20. 控制台管理 Agent（运营助手，OPS-M1）
+
+> 新增于 OPS-04（#324）/ OPS-06（#326），不改动本文件既有章节。部署、工具目录、确认状态机、权限与审计、手工验收详见 [P1-console-agent.md](./P1-console-agent.md)。
+> 本节接口均位于前缀 `/zhiban/api` 下，沿用 §1 的 Cookie 认证、`Origin` 校验、统一错误格式与 `Cache-Control: no-store`。
+
+角色与权限：`chat` / `history` / `reset` 需要 `patient.read`；`confirm` / `cancel` 需要 `patient.write`（viewer 调用返回 `403 FORBIDDEN`）；`platform` 账号一律 `404 NOT_FOUND`；未登录 `401 UNAUTHORIZED`。actor 由当前登录账号投影（租户、账号 id、显示名、角色、权限、已绑定的 `wecomUserId`），请求体不接受 actor 字段。
+
+### `POST /console-agent/chat`
+
+发送一条管理对话消息，同步等待本轮完成（非流式）。
+
+请求：
+
+```json
+{
+  "text": "把雁过留声移出客户 Agent",
+  "pageContext": {
+    "path": "/patients",
+    "patientId": "pat_1",
+    "patientName": "雁过留声"
+  }
+}
+```
+
+- `text`：必填字符串，trim 后 1–2000 字。
+- `pageContext`：可选对象；`path` / `patientId` / `patientName` 均为可选字符串（trim 后 ≤200 字），未知字段忽略。
+
+响应 `200`：
+
+```json
+{
+  "sessionId": "zhiban-admin-<tenantId>-<accountId>",
+  "status": "completed",
+  "reply": "已生成待确认操作，请在界面确认后执行。",
+  "pendingActions": [
+    {
+      "id": "act_...",
+      "kind": "remove_patient_from_agent",
+      "title": "把「雁过留声」移出客户 Agent",
+      "summary": "移出后不再为他生成草稿；微信好友关系不变，之后可在「微信客户」重新设为客户。历史记录保留。",
+      "target": { "patientId": "pat_1", "patientName": "雁过留声" },
+      "expiresAt": 1762700600000
+    }
+  ]
+}
+```
+
+- `status`：`completed` / `timeout` / `error` / `empty` / `busy`，业务状态均为 HTTP `200`；`error` 为脱敏的可读说明（如超时、繁忙、处理失败）。
+- `pendingActions`：本轮工具生成的待确认操作视图；**不包含服务端 `payload`**（如完整 `externalUserId`）；用户确认前不会执行业务写操作。
+- `reply` 可能为 `null`（无文本回复或出错时）；`sessionId` 在尚无会话时可能为空字符串。
+
+错误：`401 UNAUTHORIZED`；`403 FORBIDDEN`（缺 `patient.read`）；`422 VALIDATION_FAILED`（请求体非对象、`text` 非法、`pageContext` 非法、坏 JSON）；`502 UPSTREAM_UNAVAILABLE`（`zhiban-console-agent` 未加载：「管理 Agent 未启用」）；`500 INTERNAL`（脱敏，不返回内部错误）。
+
+### `POST /console-agent/actions/:id/confirm`
+
+确认并执行一条待确认操作（当前支持 `remove_patient_from_agent` / `convert_external_contact`）。无请求体。
+
+响应 `200`：
+
+```json
+{
+  "ok": true,
+  "actionId": "act_...",
+  "status": "confirmed",
+  "message": "已从客户 Agent 移除「雁过留声」，历史记录保留"
+}
+```
+
+- `status` 可能为：`confirmed`（`ok:true`，已执行成功）、`expired`（已过期，未执行）、`conflict`（目标状态已变化，如患者已移出/改名、微信联系人已不在列表，未执行）、`failed`（权限/校验/执行失败，未执行或执行失败）、`not_pending`（重复确认或已被取消/处理，不重复执行）。非 `confirmed` 时 `ok:false`。
+- 确认时服务端会重新校验权限（`patient.write`）、归属（`tenantId + accountId`）、有效期与目标状态。
+
+错误：`401 UNAUTHORIZED`；`403 FORBIDDEN`（缺 `patient.write`）；`404 NOT_FOUND`（action 不存在、不属于当前账号，或路由判定的 `ACTION_NOT_FOUND`）；`422 VALIDATION_FAILED`（缺少/空 action id）；`502 UPSTREAM_UNAVAILABLE`（管理 Agent 确认服务未就绪）；`500 INTERNAL`（脱敏）。
+
+### `POST /console-agent/actions/:id/cancel`
+
+保留/取消一条待确认操作，不执行任何业务写操作。无请求体。
+
+响应 `200`：
+
+```json
+{
+  "ok": true,
+  "actionId": "act_...",
+  "status": "cancelled",
+  "message": "已保留，未执行操作"
+}
+```
+
+- `status` 可能为：`cancelled`（已取消，`ok:true`）、`expired`（已过期）、`failed`、`not_pending`（已处理/已取消/执行中）。
+- 错误：同 confirm（权限、404、422、502、500）。
+
+### `GET /console-agent/history`
+
+查询当前账号最近的管理对话历史（按时间升序）。
+
+查询参数：`limit`（可选，整数 1–100；缺省使用插件配置 `historyLimit`，默认 30；非整数、超范围返回 `422 VALIDATION_FAILED`）。
+
+响应 `200`：
+
+```json
+{
+  "items": [
+    { "id": "msg_...", "role": "user", "text": "查一下雁过留声", "at": 1762700000000 },
+    { "id": "msg_...", "role": "assistant", "text": "查到 1 位患者：雁过留声。", "at": 1762700000001 }
+  ]
+}
+```
+
+- 仅返回当前账号（租户内）消息，不包含其他账号/其他租户；不返回待确认 action 记录或服务端 payload。
+- 错误：`401`、`403`、`422`（limit 非法）、`502`（服务未加载）、`500`。
+
+### `POST /console-agent/reset`
+
+清空当前账号的管理对话消息并重置管理会话（创建新会话/新工作区）；无请求体（显式发 `{}` 也可）。响应 `200`：
+
+```json
+{ "ok": true }
+```
+
+- 同时写入控制台审计 `console_agent.reset`（`targetType=console_agent`，`targetId=<accountId>`，不含对话正文）。
+- 错误：`401`、`403`、`502`（服务未加载）、`500`。本接口不读取/校验请求体。
+
+### 审计事件（控制台内部）
+
+由 `zhibanConsoleAudit.append()` 写入控制台既有审计存储，action 前缀为 `console_agent.*`：
+
+- `console_agent.tool`：工具调用结果（`detail`: `tool`, `outcome`=`ok|error|denied`, 可选 `targetTail`/`code`；不记录用户/助手正文、患者姓名、完整 externalUserId）。
+- `console_agent.action`：确认/取消/过期/冲突/失败/拒绝（`detail`: `actionId`, `kind`, `outcome`, 可选 `targetTail`）。
+- `console_agent.reset`：路由重置审计。
+
+完整字段与脱敏规则见 [P1-console-agent.md](./P1-console-agent.md) §6。
