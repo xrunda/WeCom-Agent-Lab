@@ -107,7 +107,7 @@ test('Agent 调 reply_draft 时草稿原样交给 sink，标记非模板', async
       inboundSummary: '患者说自己对海鲜过敏',
       riskLevel: 'medium',
       citedMemoryIds: ['mem_allergy'],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 

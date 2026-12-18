@@ -481,7 +481,7 @@ test('#37 运行链路：急症输入让草稿改写为就医引导，并通知�
       inboundSummary: '家属描述胸痛',
       riskLevel: 'medium',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -598,7 +598,7 @@ test('#37 运行链路：改稿分支同样过门禁', async () => {
       inboundSummary: '家属描述胸痛',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
   runtimeHarness.runtime.routeInbound({
@@ -624,7 +624,7 @@ test('#37 运行链路：改稿分支同样过门禁', async () => {
       inboundSummary: '改稿',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -872,6 +872,7 @@ test('草稿门禁接了语义复核：草稿等复核结论再入队，风险�
       riskLevel: 'low',
       citedMemoryIds: [],
       citedKnowledgeIds: [],
+      citedScriptIds: [],
     });
   };
 

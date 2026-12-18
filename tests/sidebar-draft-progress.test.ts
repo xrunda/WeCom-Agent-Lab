@@ -12,7 +12,7 @@ const DRAFT_INPUT = {
   inboundSummary: '问头晕要不要停药',
   riskLevel: 'medium' as const,
   citedMemoryIds: [],
-  citedKnowledgeIds: [],
+  citedKnowledgeIds: [], citedScriptIds: [],
 };
 
 function inbound(roomId = 'wr_g1', text = '早上吃完药有点头晕，要不要停？') {

@@ -262,7 +262,7 @@ DSH 的 `storageDomain` 提供「域（domain）→ 表（table）」的持久�
 | `zhibanMemory` | memory | `available` / `render` / `list` / `get` / `count` / `write` / `update` / `remove` | patient（每轮注入）、console、memory 工具 |
 | `zhibanCare` | care | `available` / `list` / `create` / `cancel` | console、patient（能力开关） |
 | `zhibanKnowledge` | knowledge | `list` / `get` / `create` / `update` / `remove` / `recordCitations` / `sync` | console、knowledge 自身 |
-| `zhibanScripts` | console | `listEnabled()` | wecom（员工私聊查话术） |
+| `zhibanScripts` | console | `listEnabled()` | wecom（员工私聊查话术）、patient（草稿挑语气参考） |
 | `zhibanSandboxSink` | console | 沙盒草稿回交 | patient 沙盒端口 |
 
 > 「provide 方」只发布接口，不反向读对方的表。`console` 是唯一同时消费 6 个服务的插件，但它也只做编排与审计。
@@ -535,12 +535,14 @@ memory.render(patientId)
 | | 知识库 | 话术库 |
 |---|---|---|
 | 存储 | `zhiban_knowledge.entries` | `zhiban_console.scripts` |
-| 谁用 | 患者域模型（作为 skill 文件） | 顾问本人（企微私聊查询） |
-| 形态 | 按分类渲染成 `zhiban-knowledge-*.md`，由 skill provider 在下一轮读取 | `话术` / `话术 关键词` / `话术 分类 编号` |
-| 引用统计 | `tools/result` 里读 `citedKnowledgeIds`，命中 +1 | 不统计 |
-| 会不会进草稿 | 会（模型引用后写入 `citedKnowledgeIds`） | 不会 |
+| 谁用 | 患者域模型（作为 skill 文件）+ 顾问 Agent 检索 | 顾问本人（企微私聊查询）+ 草稿的语气参考 |
+| 形态 | 按分类渲染成 `zhiban-knowledge-*.md`，由 skill provider 在下一轮读取；全量暴露 | 顾问查询走 `advisor_search/get(scope=script)`；草稿只注入按本轮话题挑中的 ≤3 条（逐条截断 300 字） |
+| 引用统计 | `tools/result` 里读 `citedKnowledgeIds`，命中 +1 | `tools/result` 里读 `citedScriptIds`，命中 +1；另由 Runtime 的 `script.injected` 累加「注入」，与「引用」分开看 |
+| 会不会进草稿 | 会（模型引用后写入 `citedKnowledgeIds`） | 会，但只作语气与结构参考；事实以事实卡/知识为准 |
 
 知识库的 skill 目录需要写进 profile 的 `customSkillDirs`（仓库里没有 profile 文件，属于部署配置项）。话术查询只回复员工本人、绝不进客户群，结果编号在会话内存里保留 30 分钟。
+
+话术进草稿刻意不做成全量 skill：正文单条可达 2000 字，全量注入既费 token，也会让草稿退化成模板腔。挑选逻辑在 `src/p1/script-hints.ts`：客户不会说「饮食」，所以内置了常见分类的触发词表，自定义分类靠分类名与标签命中；一条都不相关就不注入。
 
 ### 7.10 风控红线（guard）如何介入
 

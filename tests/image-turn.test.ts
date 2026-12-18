@@ -52,7 +52,7 @@ test('#55 餐食图：注入图片附件、写入饮食记录，草稿保留低�
       inboundSummary: '患者发来一张晚餐照片',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -115,7 +115,7 @@ test('#55 一轮多图（煎饼 + 可乐）：同一条饮食记录关联全部�
       inboundSummary: '患者发来煎饼和可乐两张照片',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -148,7 +148,7 @@ test('#55 化验单图：不写饮食记录时风险至少 medium', async (t) =>
       inboundSummary: '患者发来一张化验单',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -172,7 +172,7 @@ test('#55 餐食图但模型未写饮食记录：风险同样抬到 medium', asy
       inboundSummary: '患者发来一张餐食照片',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -254,6 +254,7 @@ test('群视频：关键帧进图片管线，饮食记录标明来源是视频',
       riskLevel: 'low',
       citedMemoryIds: [],
       citedKnowledgeIds: [],
+      citedScriptIds: [],
     });
   };
 

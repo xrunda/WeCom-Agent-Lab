@@ -297,7 +297,7 @@ test('#35 患者回合注入记忆，草稿引用 id 原样进入 C2', async () 
       inboundSummary: '问晚饭',
       riskLevel: 'low',
       citedMemoryIds: ['mem_1'],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -436,7 +436,7 @@ test('#35 回合内调用 memory_write：来源消息正确，下一轮自动注
       inboundSummary: '问晚饭',
       riskLevel: 'low',
       citedMemoryIds: [record.id],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
   h.runtime.routeInbound({
