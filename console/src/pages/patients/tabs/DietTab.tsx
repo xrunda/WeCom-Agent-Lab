@@ -131,9 +131,12 @@ export function DietTab({ patientId }: { patientId: string }) {
                       视频
                     </Tag>
                   ) : null}
-                  {/* 来源要能一眼分开：群里晒的餐和患者自己在 H5 记的餐是两回事 */}
-                  <Tag bordered={false} color={log.source === 'h5' ? 'geekblue' : 'default'}>
-                    {log.source === 'h5' ? '患者端 H5' : '服务群'}
+                  {/* 来源要能一眼分开：群里晒的餐、单聊发的餐和患者自己在 H5 记的餐是三回事 */}
+                  <Tag
+                    bordered={false}
+                    color={log.source === 'h5' ? 'geekblue' : log.channel === 'dm' ? 'blue' : 'default'}
+                  >
+                    {log.source === 'h5' ? '患者端 H5' : log.channel === 'dm' ? '单聊' : '服务群'}
                   </Tag>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     {formatDateTime(log.createdAt)} · 识别置信度 {Math.round(log.confidence * 100)}%

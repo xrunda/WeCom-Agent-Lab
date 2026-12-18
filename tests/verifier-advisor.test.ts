@@ -172,3 +172,54 @@ test('改稿后发送只认确认之后的发言，回读窗口里的旧消息�
   assert.equal(results[0].outcome, 'EDIT_SENT');
   assert.equal(results[0].matchedMsgId, 'm_after');
 });
+
+test('单聊草稿只按顾问发给该客户的单聊回读', async () => {
+  const clock = new FakeClock(1_700_000_000_000);
+  const store = new MemoryStore();
+  const archive = new MockArchive();
+
+  store.saveAdvisor({
+    id: 'adv_1',
+    name: '李光',
+    chatId: 'LiGuang',
+    status: 'active',
+    consecutiveMisroutes: 0,
+  });
+
+  const now = clock.now();
+  const draft = makeDraft({
+    advisorId: 'adv_1',
+    status: 'ACKNOWLEDGED',
+    ackAt: now,
+    nextVerifyAt: now,
+    channel: 'dm',
+    dmCustomerId: 'wmCust1',
+  });
+  store.saveDraft(draft);
+
+  // 同一句话发在群里：不应被当成单聊实发
+  archive.add({
+    msgid: 'g1',
+    roomid: draft.groupRoomId,
+    from: 'LiGuang',
+    text: draft.body,
+    msgtime: now,
+  });
+  archive.add({
+    msgid: 'dm1',
+    roomid: '',
+    from: 'LiGuang',
+    tolist: ['wmCust1'],
+    text: draft.body,
+    msgtime: now,
+  });
+
+  const verifier = new Verifier({ store, archive, clock });
+  const results = await verifier.runDue();
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].outcome, 'VERIFIED');
+  assert.equal(results[0].matchedMsgId, 'dm1');
+  assert.equal(results[0].matchedRoomId, '');
+  assert.equal(store.getDraft(draft.id)?.status, 'VERIFIED');
+});

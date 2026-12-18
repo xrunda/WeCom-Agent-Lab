@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_QUEUE_CONFIG } from '../src/c2/queue.ts';
 import type { C2Service } from '../src/c2/service.ts';
 import type { ServiceConfig } from '../src/c2/service.ts';
-import { setup } from './helpers.ts';
+import { bindDefaultAdvisor, setup } from './helpers.ts';
 
 function prepare(config?: ServiceConfig) {
   const ctx = setup(config);
@@ -25,6 +25,28 @@ function enqueue(service: C2Service, id: string, body = `这是 ${id} 的回复�
     body,
   });
 }
+
+test('单聊草稿没有对应服务群也能入队，并记录 groupName 与 dmCustomerId', () => {
+  const { service, store } = setup();
+  bindDefaultAdvisor(service);
+  const draft = service.enqueueDraft({
+    advisorId: 'a1',
+    groupRoomId: 'dm:pat_1',
+    groupName: '张女士',
+    channel: 'dm',
+    dmCustomerId: 'woCustomer',
+    customerId: 'woCustomer',
+    customerName: '张女士',
+    inboundMessageId: 'in_dm',
+    inboundSummary: '（单聊）早餐吃了什么',
+    body: '这是单聊回复正文，内容足够长以便匹配。',
+  });
+  assert.equal(draft.groupRoomId, 'dm:pat_1');
+  assert.equal(draft.groupName, '张女士');
+  assert.equal(draft.channel, 'dm');
+  assert.equal(draft.dmCustomerId, 'woCustomer');
+  assert.equal(store.getDraft(draft.id)?.groupName, '张女士');
+});
 
 test('#37 命中规则随草稿落库，改稿后按新结果更新', () => {
   const { service, store } = prepare();
@@ -318,4 +340,23 @@ test('#163 图片与正文不再转推给顾问', async () => {
   // 草稿仍在侧边栏可见，媒体信息保留在草稿上
   assert.deepEqual(store.getDraft('I1')?.mediaKinds, ['meal']);
   assert.equal(store.getDraft('I1')?.status, 'PUSHED');
+});
+
+test('单聊草稿保留 channel 与 dmCustomerId，供核验回读单聊', () => {
+  const { service, store } = prepare();
+  const draft = service.enqueueDraft({
+    advisorId: 'a1',
+    groupRoomId: 'room_1',
+    customerId: 'wmCust1',
+    customerName: '客户 1',
+    inboundMessageId: 'dm_in_1',
+    inboundSummary: '（单聊）今天早餐吃了什么',
+    body: '您好，早餐可以吃一个鸡蛋和半根玉米，搭配无糖豆浆。',
+    channel: 'dm',
+    dmCustomerId: 'wmCust1',
+  });
+
+  const saved = store.getDraft(draft.id);
+  assert.equal(saved?.channel, 'dm');
+  assert.equal(saved?.dmCustomerId, 'wmCust1');
 });

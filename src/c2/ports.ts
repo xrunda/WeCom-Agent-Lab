@@ -28,6 +28,14 @@ export interface ArchivePort {
     until: number;
   }): Promise<SentMessage[]>;
 
+  /** 单聊核验：员工发给指定客户、且不是群消息的文字 */
+  listDmSentMessages?(params: {
+    fromUser: string;
+    customerId: string;
+    since: number;
+    until: number;
+  }): Promise<SentMessage[]>;
+
   /** 拉取指定群里的客户侧消息（发送者不是 excludeSender） */
   listInboundMessages(params: {
     roomIds: string[];

@@ -1,4 +1,4 @@
-import { EditOutlined } from '@ant-design/icons';
+import { EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
 import {
   Alert,
@@ -31,6 +31,7 @@ import {
 import {
   bindGroupMember,
   bindPatient,
+  discoverGroupsNow,
   GROUP_STATUS_COLORS,
   GROUP_STATUS_LABELS,
   listGroups,
@@ -80,7 +81,7 @@ function memberOption(member: PatientGroupMember) {
 /** 「负责顾问」这一栏填的是机构自己的员工，不是客户；给新手一句常驻提示 + 问号补充 */
 function AdvisorLabel() {
   return (
-    <Space size={4}>
+    <Space size={4} wrap>
       <span>负责顾问</span>
       <Text type="secondary" style={{ fontSize: 12, fontWeight: 'normal' }}>
         （群内企微用户）
@@ -113,6 +114,7 @@ export default function GroupsPage() {
   const [editing, setEditing] = useState<Group | null>(null);
   const [saving, setSaving] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [scanning, setScanning] = useState(false);
   const [starting, setStarting] = useState<Group | null>(null);
   const [serviceSaving, setServiceSaving] = useState(false);
   const [startMembers, setStartMembers] = useState<PatientGroupMember[]>([]);
@@ -124,6 +126,23 @@ export default function GroupsPage() {
   const refresh = useCallback(() => {
     setRefreshKey((value) => value + 1);
   }, []);
+
+  const scanNow = async () => {
+    setScanning(true);
+    try {
+      const result = await discoverGroupsNow();
+      message.success(
+        result.added > 0
+          ? `已扫描客户群：新增 ${result.added} 个待确认群`
+          : `已扫描客户群：共列出 ${result.listed} 个，暂无新群`,
+      );
+      refresh();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '扫描失败');
+    } finally {
+      setScanning(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -481,7 +500,18 @@ export default function GroupsPage() {
               onChange={setStatus}
             />
           </Space>
-          <Text type="secondary">共 {groups.length} 个群（不含未含外部成员的群）</Text>
+          <Space size={12}>
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={scanning}
+              disabled={!canWrite}
+              onClick={() => void scanNow()}
+            >
+              立即扫描客户群
+            </Button>
+            <Text type="secondary">共 {groups.length} 个群</Text>
+          </Space>
         </Space>
 
         <Table<Group>

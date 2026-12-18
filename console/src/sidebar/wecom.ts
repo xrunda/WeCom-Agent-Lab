@@ -157,21 +157,74 @@ function invokeOnce(wx: WxLike, name: string): Promise<WxInvokeResult | undefine
 }
 
 /**
+ * 诊断输出里只保留 id 的类型与头尾，便于确认「返回了什么」而不落完整
+ * 外部联系人 id / 群 id。
+ */
+function maskId(id: string): string {
+  if (id.length <= 6) return `len=${id.length}`;
+  return `${id.slice(0, 2)}…${id.slice(-4)}(len=${id.length})`;
+}
+
+/** 一条 wx.invoke 结果的可读摘要：errMsg、返回字段名、id 只留掩码 */
+function summarizeInvoke(result: WxInvokeResult | undefined): string {
+  if (!result) return 'no-callback';
+  const parts: string[] = [`err=${errText(result) ?? '(no-errMsg)'}`];
+  const keys = Object.keys(result)
+    .filter((key) => key !== 'err_msg' && key !== 'errMsg')
+    .sort();
+  if (keys.length > 0) parts.push(`keys=${keys.join('|')}`);
+  if (typeof result.chatId === 'string' && result.chatId !== '') {
+    parts.push(`chatId=${maskId(result.chatId)}`);
+  }
+  if (typeof result.userId === 'string' && result.userId !== '') {
+    parts.push(`userId=${maskId(result.userId)}`);
+  }
+  const other = keys.filter((key) => key !== 'chatId' && key !== 'userId');
+  if (other.length > 0) {
+    const types = other.map((key) => {
+      const value = (result as Record<string, unknown>)[key];
+      return `${key}:${value === null ? 'null' : typeof value}`;
+    });
+    parts.push(`other=${types.join('|')}`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * 带诊断信息的会话解析。侧边栏未接入时服务端只能看到「页面说未接入」，
+ * 这里把两次 invoke 的返回摘要带回去落诊断日志，定位个人微信单聊为什么
+ * 取不到 externalUserId。
+ */
+export async function resolveConversationWithDiag(
+  wx: WxLike,
+): Promise<{ ref: ConversationRef; diag: string }> {
+  const chat = await invokeOnce(wx, 'getCurExternalChat');
+  const chatDiag = `chat[${summarizeInvoke(chat)}]`;
+  if (isOk(chat) && chat?.chatId) {
+    // 群聊里 getCurExternalChat 已命中；仍报告单聊接口不调用，避免误判
+    return {
+      ref: { kind: 'group', chatId: chat.chatId },
+      diag: `${chatDiag} dm[skipped]`,
+    };
+  }
+  const contact = await invokeOnce(wx, 'getCurExternalContact');
+  const contactDiag = `dm[${summarizeInvoke(contact)}]`;
+  const diag = `${chatDiag} ${contactDiag} fn=${typeof wx.invoke}`;
+  if (isOk(contact) && contact?.userId) {
+    return { ref: { kind: 'dm', externalUserId: contact.userId }, diag };
+  }
+  return {
+    ref: { kind: 'unsupported', detail: diag },
+    diag,
+  };
+}
+
+/**
  * 先按外部群取 chatId，再按单聊取 externalUserId。
  * 两者都取不到（内部群、普通会话、非企微浏览器）返回 unsupported。
  */
 export async function resolveConversation(wx: WxLike): Promise<ConversationRef> {
-  const chat = await invokeOnce(wx, 'getCurExternalChat');
-  if (isOk(chat) && chat?.chatId) return { kind: 'group', chatId: chat.chatId };
-
-  const contact = await invokeOnce(wx, 'getCurExternalContact');
-  if (isOk(contact) && contact?.userId) {
-    return { kind: 'dm', externalUserId: contact.userId };
-  }
-  return {
-    kind: 'unsupported',
-    detail: `chat=${errText(chat) ?? 'none'},dm=${errText(contact) ?? 'none'},fn=${typeof wx.invoke}`,
-  };
+  return (await resolveConversationWithDiag(wx)).ref;
 }
 
 export function contextQuery(ref: ConversationRef): string {

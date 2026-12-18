@@ -8,7 +8,7 @@
  * 降级：回合超时 / 模型报错 / 没调工具 → 模板草稿（fallback=true）。
  * 核验结果通过 injectContext 写回会话，不唤醒新回合。
  */
-import { InboundMerger, mediaPaths, messageIds, summarizeMessages } from './merge.ts';
+import { InboundMerger, mediaPaths, messageIds, summarizeMessages, videoPath } from './merge.ts';
 import { buildPatientFacts } from './patient-facts.ts';
 import {
   buildSystemPrompt,
@@ -339,6 +339,34 @@ export class PatientAgentRuntime {
   /** #37：escalate_to_human 用会话 id 反查患者；只覆盖进行中的回合 */
   patientForSession(sessionId: string): string | undefined {
     return this.activeBySession.get(sessionId)?.patient.id;
+  }
+
+  /**
+   * 单聊入口：按外部成员找到患者的主服务群。
+   * 只返回 serving 且已分配顾问的群——单聊草稿、饮食/体征/记忆都挂到这条群会话上。
+   */
+  patientGroupByExternal(externalUserId: string):
+    | { patientId: string; groupId: string; roomId: string; displayName: string }
+    | undefined {
+    const patient = this.service.store
+      .listPatients()
+      .find((item) => item.externalUserId === externalUserId && item.deletedAt === undefined);
+    if (!patient) return undefined;
+    const bindings = [...this.service.store.listBindingsByPatient(patient.id)].sort(
+      (a, b) => Number(b.isPrimary) - Number(a.isPrimary),
+    );
+    for (const binding of bindings) {
+      const group = this.service.store.getGroup(binding.groupId);
+      if (!group || group.deletedAt !== undefined) continue;
+      if (group.status !== 'serving' || !group.advisorId) continue;
+      return {
+        patientId: patient.id,
+        groupId: group.id,
+        roomId: group.roomId,
+        displayName: patient.displayName,
+      };
+    }
+    return undefined;
   }
 
   /**
@@ -868,18 +896,22 @@ export class PatientAgentRuntime {
     const summary = summarizeMessages(merged.messages) || '（无文字内容）';
     // #55：图片识别失败 / 超时时用专门的降级正文，风险至少 medium
     const hasImage = merged.messages.some((message) => message.msgtype === 'image');
+    const dm = group.kind === 'dm' || merged.messages.some((message) => message.channel === 'dm');
     try {
       const result = await this.bridge.enqueueDraft({
         advisorId: group.advisorId ?? this.settings.advisorId,
         groupRoomId: group.roomId,
+        groupName: group.name,
         patientId: patient.id,
         customerId: merged.speaker.id,
         customerName: patient.displayName,
         lastInboundAt: merged.lastMessageAt,
         inboundMessageIds: messageIds(merged.messages),
         mediaIds: mediaPaths(merged.messages),
+        videoPath: videoPath(merged.messages),
+        ...(dm ? { channel: 'dm' as const, dmCustomerId: merged.speaker.id } : {}),
         mediaKinds: hasImage ? ['image'] : [],
-        inboundSummary: summary,
+        inboundSummary: dm ? `（单聊）${summary}` : summary,
         body: hasImage
           ? imageFallbackBody(patient.displayName)
           : fallbackBody(this.settings, patient.displayName),
@@ -1145,17 +1177,21 @@ export class PatientAgentRuntime {
     }
 
     const group = turn.group;
+    const dm = group.kind === 'dm' || turn.messages.some((message) => message.channel === 'dm');
     const result = await this.bridge.enqueueDraft({
       advisorId: group.advisorId ?? this.settings.advisorId,
       groupRoomId: group.roomId,
+      groupName: group.name,
       patientId: turn.patient.id,
       customerId: turn.speaker.id,
       customerName: turn.patient.displayName,
       lastInboundAt: turn.messages.at(-1)?.msgtime,
       inboundMessageIds: messageIds(turn.messages),
       mediaIds: mediaPaths(turn.messages),
+      videoPath: videoPath(turn.messages),
+      ...(dm ? { channel: 'dm' as const, dmCustomerId: turn.speaker.id } : {}),
       mediaKinds: this.draftMediaKinds(turn),
-      inboundSummary: input.inboundSummary,
+      inboundSummary: dm ? `（单聊）${input.inboundSummary}` : input.inboundSummary,
       body,
       riskLevel,
       ruleIds: review?.hits ?? [],
@@ -1271,6 +1307,7 @@ export class PatientAgentRuntime {
       tenantId: turn.patient.tenantId,
       patientId: turn.patient.id,
       groupId: turn.group.id,
+      channel: turn.messages.some((message) => message.channel === 'dm') ? 'dm' : 'group',
       ...(firstImage ?? videoMessage ? { messageId: (firstImage ?? videoMessage)!.msgid } : {}),
       ...(mediaPaths[0] ? { mediaPath: mediaPaths[0] } : {}),
       ...(mediaPaths.length > 1 ? { mediaPaths } : {}),
@@ -1310,21 +1347,29 @@ export class PatientAgentRuntime {
   chronicRecordWrite(
     sessionId: string,
     input: ChronicRecordInput,
-  ): { savedMeasurements: number; savedConditions: number; savedNotes: boolean; sandbox: boolean } {
+  ): {
+    savedMeasurements: number;
+    savedConditions: number;
+    savedNotes: boolean;
+    savedMedications: number;
+    sandbox: boolean;
+  } {
     const turn = this.activeBySession.get(sessionId);
     if (!turn) throw new Error('NO_ACTIVE_TURN');
     if (turn.closed) throw new Error('TURN_CLOSED');
     if (turn.sandbox) {
-      return { savedMeasurements: 0, savedConditions: 0, savedNotes: false, sandbox: true };
+      return {
+        savedMeasurements: 0,
+        savedConditions: 0,
+        savedNotes: false,
+        savedMedications: 0,
+        sandbox: true,
+      };
     }
 
-    const profile: ChronicProfile = this.service.updateChronicProfile(
+    const profile: ChronicProfile = this.service.recordChronicFromConversation(
       turn.patient.id,
-      {
-        ...(input.measurements ? { measurements: input.measurements } : {}),
-        ...(input.conditions !== undefined ? { conditions: input.conditions } : {}),
-        ...(input.notes ? { notes: input.notes } : {}),
-      },
+      input,
       { name: 'Agent', source: 'agent' },
     );
     this.emit('patient.chronic.recorded', {
@@ -1332,6 +1377,7 @@ export class PatientAgentRuntime {
       groupId: turn.group.id,
       measurementCount: input.measurements?.length ?? 0,
       conditionCount: input.conditions?.length ?? 0,
+      medicationCount: input.medications?.length ?? 0,
       totalMeasurements: profile.measurements.length,
       sandbox: false,
     });
@@ -1339,6 +1385,7 @@ export class PatientAgentRuntime {
       savedMeasurements: input.measurements?.length ?? 0,
       savedConditions: input.conditions?.length ?? 0,
       savedNotes: input.notes !== undefined,
+      savedMedications: input.medications?.length ?? 0,
       sandbox: false,
     };
   }

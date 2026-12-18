@@ -110,6 +110,8 @@ export interface SidebarContextData {
     name: string | null;
     served: boolean;
     reason?: 'GROUP_NOT_FOUND' | 'DM_NOT_SUPPORTED' | 'NOT_BOUND';
+    /** 单聊：还没有客户档案，可一键设为客户 */
+    canConvert?: boolean;
     lastObservedAt: number | null;
   };
   pending: {

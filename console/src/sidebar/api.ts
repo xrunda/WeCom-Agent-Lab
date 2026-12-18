@@ -69,6 +69,20 @@ export function postClose(id: string, reason: CloseReason): Promise<{ ok: boolea
   });
 }
 
+/** 单聊「设为客户」：把当前会话的微信联系人建档为患者并开启客户 Agent */
+export function convertDmCustomer(externalUserId: string): Promise<{
+  ok: boolean;
+  patientId: string;
+  displayName: string;
+  created: boolean;
+}> {
+  return requestJson('/dm/convert', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ externalUserId }),
+  });
+}
+
 /**
  * 跳过一条没有待回复条目的草稿：这条不发，释放顾问队列。
  * 已发送不需要手动标记，由服务端从存档里本人发言自动判定。

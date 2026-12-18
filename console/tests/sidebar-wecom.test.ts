@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WxConfigError, configureAgent, resolveConversation } from '../src/sidebar/wecom.ts';
+import {
+  WxConfigError,
+  configureAgent,
+  resolveConversation,
+  resolveConversationWithDiag,
+} from '../src/sidebar/wecom.ts';
 import type { WxLike } from '../src/sidebar/wecom.ts';
 
 const CONFIG = {
@@ -126,5 +131,46 @@ describe('JS-SDK 封装（#145）', () => {
     const pending = resolveConversation(wx);
     await vi.advanceTimersByTimeAsync(3_000);
     await expect(pending).resolves.toMatchObject({ kind: 'unsupported' });
+  });
+});
+
+
+describe('会话解析诊断（getCurExternalContact 返回什么）', () => {
+  it('单聊成功时带出 errMsg、字段名与掩码 id，不落完整外部联系人 id', async () => {
+    const wx: WxLike = {
+      agentConfig: () => {},
+      invoke: (name, _args, callback) => {
+        if (name === 'getCurExternalChat') {
+          callback({ err_msg: 'getCurExternalChat:fail no external group' });
+        } else {
+          callback({ err_msg: 'getCurExternalContact:ok', userId: 'woCust1234567890' });
+        }
+      },
+    };
+    const { ref, diag } = await resolveConversationWithDiag(wx);
+    expect(ref).toEqual({ kind: 'dm', externalUserId: 'woCust1234567890' });
+    expect(diag).toContain('chat[err=getCurExternalChat:fail no external group');
+    expect(diag).toContain('dm[err=getCurExternalContact:ok keys=userId');
+    expect(diag).toMatch(/userId=wo…7890\(len=\d+\)/);
+    expect(diag).not.toContain('woCust1234567890');
+  });
+
+  it('取不到时给出 no-callback / errMsg 与返回字段类型', async () => {
+    vi.useFakeTimers();
+    try {
+      const wx: WxLike = {
+        agentConfig: () => {},
+        invoke: () => {},
+      };
+      const pending = resolveConversationWithDiag(wx);
+      await vi.advanceTimersByTimeAsync(7_000);
+      const { ref, diag } = await pending;
+      expect(ref.kind).toBe('unsupported');
+      expect(diag).toContain('chat[no-callback]');
+      expect(diag).toContain('dm[no-callback]');
+      expect(diag).toContain('fn=function');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

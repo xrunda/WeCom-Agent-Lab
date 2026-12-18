@@ -267,3 +267,125 @@ test('客户群列表失败返回 undefined，只打 errcode', async () => {
   assert.ok(logs.some((line) => line.includes('60020')));
   assert.ok(!logs.join('\n').includes(CONTACT_SECRET));
 });
+
+test('列出成员名下微信客户：批量详情解析、缓存复用、不把昵称/备注写日志', async () => {
+  const clock = new FakeClock(1_700_000_000_000);
+  const logs: string[] = [];
+  const urls: string[] = [];
+  const bodies: unknown[] = [];
+  const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes('/gettoken')) {
+      return jsonResponse({ errcode: 0, access_token: 'token_test', expires_in: 7200 });
+    }
+    if (url.includes('/externalcontact/batch/get_by_user')) {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return jsonResponse({
+        errcode: 0,
+        external_contact_list: [
+          {
+            external_contact: { external_userid: 'wm_a', name: '张三', avatar: 'https://avatar/a' },
+            follow_info: { userid: 'LiGuang', remark: '张阿姨', createtime: 1_700_000_000 },
+          },
+          {
+            external_contact: { external_userid: 'wm_b', name: '李四' },
+            follow_info: { userid: 'LiGuang' },
+          },
+        ],
+        next_cursor: '',
+      });
+    }
+    throw new Error(`unexpected url ${url}`);
+  }) as typeof fetch;
+  const info = client(fetchImpl, clock, { logger: (line) => logs.push(line) });
+
+  const result = await info.listExternalContacts('LiGuang');
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.items.map((item) => [item.externalUserId, item.name, item.remark, item.addedAt]),
+    [
+      ['wm_a', '张三', '张阿姨', 1_700_000_000_000],
+      ['wm_b', '李四', undefined, undefined],
+    ],
+  );
+  assert.deepEqual(bodies[0], { userid_list: ['LiGuang'], limit: 100 });
+
+  // 第二次命中缓存：不再打接口（token 也只取一次）
+  await info.listExternalContacts('LiGuang');
+  assert.equal(urls.filter((url) => url.includes('/externalcontact/')).length, 1);
+  assert.equal(urls.filter((url) => url.includes('/gettoken')).length, 1);
+
+  const text = logs.join('\n');
+  assert.ok(!text.includes('张三'));
+  assert.ok(!text.includes('张阿姨'));
+  assert.ok(!text.includes(CONTACT_SECRET));
+});
+
+test('批量接口不可用时退回客户列表 + 详情；权限错误直接返回 FORBIDDEN 并负缓存', async () => {
+  const clock = new FakeClock(1_700_000_000_000);
+  const detailCalls: string[] = [];
+  const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+    const url = String(input);
+    if (url.includes('/gettoken')) {
+      return jsonResponse({ errcode: 0, access_token: 'token_test', expires_in: 7200 });
+    }
+    if (url.includes('/batch/get_by_user')) {
+      return jsonResponse({ errcode: 40058, errmsg: 'unsupported' });
+    }
+    if (url.includes('/externalcontact/list')) {
+      return jsonResponse({ errcode: 0, external_userid: ['wm_a', 'wm_b'] });
+    }
+    if (url.includes('/externalcontact/get')) {
+      detailCalls.push(url);
+      const id = new URL(url).searchParams.get('external_userid');
+      return jsonResponse({
+        errcode: 0,
+        external_contact: { external_userid: id, name: id === 'wm_a' ? '张三' : '李四' },
+        follow_user: [{ userid: 'LiGuang', remark: id === 'wm_a' ? '张阿姨' : '' }],
+      });
+    }
+    throw new Error(`unexpected url ${url}`);
+  }) as typeof fetch;
+  const info = client(fetchImpl, clock);
+
+  const result = await info.listExternalContacts('LiGuang');
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.items.map((item) => [item.externalUserId, item.name, item.remark]),
+    [
+      ['wm_a', '张三', '张阿姨'],
+      ['wm_b', '李四', undefined],
+    ],
+  );
+  assert.equal(detailCalls.length, 2);
+
+  // 权限类错误：直接 FORBIDDEN，不重试、不回落
+  const forbiddenCalls: string[] = [];
+  const forbiddenFetch = (async (input: Parameters<typeof fetch>[0]) => {
+    const url = String(input);
+    forbiddenCalls.push(url);
+    if (url.includes('/gettoken')) {
+      return jsonResponse({ errcode: 0, access_token: 'token_test', expires_in: 7200 });
+    }
+    return jsonResponse({ errcode: 48002, errmsg: 'api forbidden' });
+  }) as typeof fetch;
+  const forbidden = client(forbiddenFetch, clock);
+  const first = await forbidden.listExternalContacts('OtherUser');
+  assert.deepEqual(first, { ok: false, reason: 'FORBIDDEN' });
+  const countAfterFirst = forbiddenCalls.length;
+  const second = await forbidden.listExternalContacts('OtherUser');
+  assert.deepEqual(second, { ok: false, reason: 'FORBIDDEN' });
+  assert.equal(forbiddenCalls.length, countAfterFirst, '负缓存期内不再打接口');
+});
+
+test('未配置客户联系凭据时返回 NOT_CONFIGURED', async () => {
+  const clock = new FakeClock(1_700_000_000_000);
+  const info = new GroupInfoClient({ clock });
+  assert.deepEqual(await info.listExternalContacts('LiGuang'), {
+    ok: false,
+    reason: 'NOT_CONFIGURED',
+  });
+});

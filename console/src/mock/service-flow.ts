@@ -87,6 +87,9 @@ export interface FlowDraft {
   fallback: boolean;
   sandbox: boolean;
   demo: boolean;
+  /** 草稿由群消息还是单聊触发 */
+  channel?: 'group' | 'dm';
+  dmCustomerId?: string | null;
   cardTaskId: string | null;
   pushAttempts: number;
   verifyAttempts: number;
@@ -167,6 +170,8 @@ export interface FlowDetail {
   timeline: FlowTimelineItem[];
   audit: FlowAuditItem[];
   media: MediaItem[];
+  /** 客户原始视频（MM-03）；有值时详情页直接播放 */
+  video?: { id: string; url: string; label: string } | null;
   note?: string;
   /** 未核验草稿的告警状态：pending 为尚未关闭的未核验告警数 */
   unverifiedAlerts?: { pending: number; resolved: number };

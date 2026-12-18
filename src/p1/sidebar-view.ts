@@ -71,8 +71,12 @@ export interface SidebarViewDeps {
   getAdvisorName?(advisorId: string): string | undefined;
   /** 该群在 since 之后生成、还没发出的草稿；没有则空 */
   latestDraft?(roomId: string, since: number): SidebarDraftRef | undefined;
+  /** 单聊草稿：按外部客户 id 找，单聊没有 roomId */
+  latestDmDraft?(externalUserId: string, since: number): SidebarDraftRef | undefined;
   /** 客户消息已收到、草稿还没生成出来时的进度；只反映内存状态 */
   draftProgress?(roomId: string): SidebarDraftState | undefined;
+  /** 单聊的草稿生成进度：按外部客户 id 找患者主服务群，再查该群的进度 */
+  draftProgressForExternal?(externalUserId: string): SidebarDraftState | undefined;
   now?: () => number;
 }
 
@@ -184,6 +188,8 @@ export interface SidebarContextView {
     served: boolean;
     /** 未接入的原因，可直接展示给顾问 */
     reason?: 'GROUP_NOT_FOUND' | 'DM_NOT_SUPPORTED' | 'NOT_BOUND';
+    /** 单聊：还没有客户档案，且当前账号可建档（有企微身份）时可一键设为客户 */
+    canConvert?: boolean;
     lastObservedAt: number | null;
   };
   pending: {
@@ -255,13 +261,30 @@ export function buildSidebarContext(
     const convKey = dmConvKey(staffUserId, externalUserId);
     const canRead = advisor.permissions.includes('patient.read');
     const patient = deps.patientForExternal?.(externalUserId);
-    const open = pendingViews(deps.openItems(convKey), canRead, now, deps, undefined, null);
+    // 单聊联系人还没有客户档案：给「设为客户」入口（真正校验/建档在接口层做）
+    const canConvert = !patient && Boolean(advisor.wecomUserId);
+    const items = deps.openItems(convKey);
+    const newest = items.reduce<PendingItem | undefined>(
+      (latest, item) => (!latest || item.lastAt > latest.lastAt ? item : latest),
+      undefined,
+    );
+    const draftRef = newest && deps.latestDmDraft
+      ? deps.latestDmDraft(externalUserId, newest.lastAt - DRAFT_MATCH_GRACE_MS)
+      : undefined;
+    const draft: SidebarDraftView | null = draftRef ? toDraftView(draftRef) : null;
+    // 单聊消息会投进患者主服务群的回合，生成进度按该群查
+    const progress = newest
+      ? (deps.draftProgressForExternal?.(externalUserId) ?? null)
+      : null;
+    const draftState: SidebarDraftState | null = draft ? null : progress;
+    const open = pendingViews(items, canRead, now, deps, newest?.id, draft, draftState);
     return {
       conv: {
         kind: 'dm',
         key: convKey,
         name: canRead ? (patient?.displayName ?? null) : null,
         served: true,
+        ...(canConvert ? { canConvert: true } : {}),
         lastObservedAt: deps.lastObservedAt(convKey) ?? null,
       },
       pending: {
@@ -270,8 +293,7 @@ export function buildSidebarContext(
         openCount: open.length,
         oldestWaitSeconds: maxWaitSeconds(open),
       },
-      // 单聊目前不出草稿
-      draft: null,
+      draft,
       profile: profileView(
         patient,
         canRead,

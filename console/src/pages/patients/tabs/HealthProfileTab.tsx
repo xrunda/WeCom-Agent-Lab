@@ -194,12 +194,14 @@ export function HealthProfileTab({ patientId, term, canWrite }: HealthProfileTab
     {
       title: '指标',
       dataIndex: 'metric',
-      width: 130,
+      width: 180,
       render: (value: ChronicMetric, record: ChronicMeasurement) => (
-        <Space size={4}>
-          <span>{chronicMetricSpec(value).label}</span>
-          {record.context ? <Text type="secondary">（{record.context}）</Text> : null}
-        </Space>
+        <div className="chronic-vital-name">
+          <span className="chronic-vital-name-label">{chronicMetricSpec(value).label}</span>
+          {record.context ? (
+            <span className="chronic-vital-name-context">（{record.context}）</span>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -223,7 +225,7 @@ export function HealthProfileTab({ patientId, term, canWrite }: HealthProfileTab
       dataIndex: 'source',
       width: 130,
       render: (value: ChronicSource, record: ChronicMeasurement) => (
-        <Space size={4}>
+        <Space size={4} wrap>
           <Tag bordered={false} color={SOURCE_COLOR[value]}>
             {CHRONIC_SOURCE_LABELS[value]}
           </Tag>
@@ -345,7 +347,7 @@ export function HealthProfileTab({ patientId, term, canWrite }: HealthProfileTab
                 <Col key={item.metric} xs={24} sm={12} lg={8} xl={6}>
                   <div className="chronic-metric-card">
                     <div className="chronic-metric-label">
-                      {chronicMetricSpec(item.metric).label}
+                      <span className="chronic-metric-name">{chronicMetricSpec(item.metric).label}</span>
                       {item.context ? <span className="chronic-metric-context">{item.context}</span> : null}
                     </div>
                     <div className="chronic-metric-value zb-num">{formatChronicValue(item)}</div>

@@ -306,40 +306,6 @@ body {
   color: var(--ink-soft);
 }
 
-.tabbar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
-  max-width: 480px;
-  margin: 0 auto;
-}
-
-.tabbar button {
-  flex: 1;
-  min-height: 52px;
-  background: none;
-  border: none;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-family: inherit;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-
-.tabbar button.active {
-  color: var(--primary);
-  font-weight: 600;
-}
-
 .footer-space {
   height: 76px;
 }
@@ -1438,51 +1404,126 @@ body {
 }
 
 /* ---------- 底栏 ---------- */
+/*
+ * 浮起的深绿胶囊条 + 一块整体滑动的米白滑块（「独立滑块」）：
+ * 非选中只显示图标，选中的图标与文字长在滑块里，切换时滑块整块滑过去，
+ * 不是每格各自点亮，也不是一条细下划线。
+ */
 .tabbar {
+  --nav-bg: #22352d;
+  --nav-pill: #f6f1e4;
+  --nav-ink: rgba(248, 244, 234, 0.62);
+  --nav-active-ink: #1e3129;
+
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
   /* 页面里的时间轴圆点等元素带 z-index:1；底栏必须是更高的层级 */
   z-index: 100;
   display: flex;
-  background: rgba(253, 251, 246, 0.96);
-  backdrop-filter: blur(12px);
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
-  max-width: 480px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--nav-bg);
+  box-shadow: 0 10px 24px rgba(20, 34, 27, 0.22);
+  max-width: 456px;
   margin: 0 auto;
 }
 
-.tabbar button {
+.tabbar-items {
+  position: relative;
+  display: flex;
   flex: 1;
-  min-height: 56px;
+  min-width: 0;
+}
+
+.tabbar button {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
   background: none;
   border: none;
-  color: #9aa8a0;
+  color: var(--nav-ink);
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  position: relative;
+  gap: 0;
+  /* 滑块先到、颜色后换：深色图标不能提前落在深色底栏上（会看不见） */
+  transition: color 120ms ease;
 }
 
 .tabbar button.active {
-  color: var(--primary);
+  color: var(--nav-active-ink);
+  font-weight: 600;
+  transition-delay: 90ms;
 }
 
-.tabbar button.active::after {
-  content: '';
+/* 文字只在选中态展开：收起瞬间消失（否则滑块走后会留下悬空文字），
+   收起时的宽度过渡只负责把图标平滑移回格位中心 */
+.tab-label {
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 160ms ease,
+    margin-left 160ms ease;
+}
+
+.tabbar button.active .tab-label {
+  max-width: 64px;
+  margin-left: 6px;
+  opacity: 1;
+  transition:
+    max-width 240ms cubic-bezier(0.32, 0.72, 0, 1) 120ms,
+    margin-left 240ms cubic-bezier(0.32, 0.72, 0, 1) 120ms,
+    opacity 150ms ease 150ms;
+}
+
+/*
+ * 滑块的外层：宽度 = 一个 tab（行内样式按 tab 数给出），内层胶囊居中。
+ * 只对 transform 做过渡，切换时整块平移，不做宽度跳变。
+ */
+.tabbar-indicator {
   position: absolute;
+  left: 0;
+  top: 0;
   bottom: 0;
-  width: 26px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--accent);
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.tabbar-pill {
+  width: calc(100% - 16px);
+  max-width: 100px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--nav-pill);
+  box-shadow: 0 3px 10px rgba(8, 20, 14, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbar-indicator,
+  .tabbar button,
+  .tab-label,
+  .tabbar button.active .tab-label {
+    transition: none;
+  }
 }
 
 /* 已就位素材：只负责填充方式，尺寸仍由各自槽位类决定。
@@ -2137,9 +2178,7 @@ body {
 /* 留言空态不要列表圆点 */
 .followup-list li { list-style: none; }
 
-/* ---------- 截图自查后的修正（第三轮） ---------- */
-
-/* 记录面板：固定覆盖视口，明确高度，避免只露出一角 */
+/* ---------- 底部弹层 ---------- */
 /* 原生模态：页面 inert、焦点陷阱、top layer、Esc 都由浏览器提供 */
 .sheet {
   width: 100%;
@@ -2152,22 +2191,91 @@ body {
   padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
   max-height: 88dvh;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  /* 从屏幕外上滑；手指松手后的回弹复用同一条曲线（约 1.5% 过冲，像弹簧） */
+  transform: translateY(100%);
+  transition: transform 460ms cubic-bezier(0.16, 1.22, 0.35, 1);
+  will-change: transform;
+}
+
+.sheet.is-open {
+  transform: translateY(0);
+}
+
+/* 跟手拖动时不能有过渡，否则位移会慢半拍 */
+.sheet.is-dragging {
+  transition: none;
+}
+
+/* 离场：时长与 Sheet.tsx 的 EXIT_MS 保持一致 */
+.sheet.is-closing {
+  transform: translateY(100%);
+  transition: transform 280ms cubic-bezier(0.4, 0, 1, 1);
 }
 
 .sheet::backdrop {
   background: rgba(20, 28, 24, 0.45);
   overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+/* 拖动时遮罩跟手变淡；--sheet-drag 由 Sheet.tsx 写在 dialog 上 */
+.sheet.is-open::backdrop {
+  opacity: calc(1 - var(--sheet-drag, 0));
+}
+
+.sheet.is-dragging::backdrop {
+  transition: none;
+}
+
+.sheet.is-closing::backdrop {
+  opacity: 0;
+  transition: opacity 280ms ease;
 }
 
 dialog:modal {
   overscroll-behavior: contain;
 }
 
-/* 弹层内部仍沿用原来的纵向排布 */
-.sheet {
+/* 顶部抓手：既是下拉热区，也提示这块能拖 */
+.sheet__grabber {
+  align-self: center;
+  flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 4px;
+  padding: 12px 0;
+  box-sizing: content-box;
+  margin: -16px auto -4px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet__grabber::before {
+  content: '';
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(43, 51, 48, 0.2);
+}
+
+.sheet.is-dragging .sheet__grabber {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet.is-closing,
+  .sheet::backdrop,
+  .sheet.is-closing::backdrop {
+    transition: none;
+  }
 }
 
 /* 快捷记录：再收一点，减少难看的折行 */
@@ -2178,21 +2286,7 @@ dialog:modal {
 /* 我的：计划卡文字区放宽；查看计划放到标题行，避免长文本被右下按钮压住 */
 .me-plan-card__body { max-width: 100%; }
 
-/* ---------- 记录面板（补齐：换视觉层时被整段删掉过） ---------- */
-.sheet {
-  width: 100%;
-  max-width: 480px;
-  background: var(--surface);
-  border-radius: 20px 20px 0 0;
-  box-shadow: 0 -8px 30px rgba(31, 58, 46, 0.12);
-  padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 88dvh;
-  overflow-y: auto;
-}
-
+/* ---------- 记录面板内容 ---------- */
 .sheet h2 {
   margin: 0 0 4px;
   font-size: 22px;

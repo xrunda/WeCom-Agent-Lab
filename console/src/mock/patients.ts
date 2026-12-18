@@ -891,6 +891,26 @@ export async function createPatient(input: {
   return patient;
 }
 
+/** 从客户 Agent 移除（软删除）：列表不再展示；历史记录保留 */
+export async function removePatientFromAgent(
+  patientId: string,
+): Promise<{ removed: boolean; patientId: string }> {
+  if (!isMockMode) {
+    return apiRequest<{ removed: boolean; patientId: string }>(
+      `/patients/${encodeURIComponent(patientId)}/remove`,
+      { method: 'POST' },
+    );
+  }
+  const state = readState();
+  const patient = state.patients.find((item) => item.id === patientId && item.deletedAt === null);
+  if (!patient) throw new ApiError('NOT_FOUND', '客户不存在或已移出', 404);
+  patient.status = 'archived';
+  patient.deletedAt = now();
+  patient.updatedAt = now();
+  writeState(state);
+  return { removed: true, patientId };
+}
+
 export async function listMemories(
   patientId: string,
   category?: MemoryCategory | '',

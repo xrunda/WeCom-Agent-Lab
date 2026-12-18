@@ -66,6 +66,9 @@ sudo certbot renew --dry-run
 
 ## 4. 构建并部署控制台
 
+> ⚠️ 本节写的是最初的单站点形态。2026-11-18 起公网已改为「官网占根路径、控制台在 `/console/`」，
+> 且**必须在本地构建、构建两次**，见 §14。`/var/www/zhiban/console` 现在只是内网/隧道路径。
+
 ```bash
 cd /opt/zhiban/app/console
 npm ci
@@ -357,3 +360,112 @@ curl -si https://<sidebar-domain>/dsh/ | head -1                # 404
 ```
 
 ⏳ 真机验收见 #150：外部群、外部单聊、内部群兜底、未授权顾问 401/403、弱网首屏。
+
+## 14. 当前线上实际形态与发布 checklist（2026-12-03）
+
+> 本节记录线上**真实**的目录与发布方式，和 §2–§4 的初始形态不同；两处冲突时以本节为准。
+> 只写路径与命令，不写任何凭据。
+
+### 14.1 站点布局
+
+公网域名 `zhiban.xrunda.com` 由 nginx 站点文件 `/etc/nginx/sites-enabled/zhiban-sidebar.conf` 承载：
+
+| 路径 | 内容 | 产物来源 |
+|---|---|---|
+| `/` | 官网 | `/var/www/zhiban/website` |
+| `/console/` | 控制台（公网） | `/var/www/zhiban/console-sub/console`（`base=/console/`） |
+| `/h5/` | 患者端 H5 | `/var/www/zhiban/h5`（`base=/h5/`） |
+| `/sidebar/` | 企微侧边栏 | `/var/www/zhiban/sidebar` |
+| `/zhiban/api/` | 控制台接口 | 反代 `127.0.0.1:3080` |
+| `/zhiban/h5/` | H5 接口 | 反代 `127.0.0.1:3080`（与静态 `/h5/` 不是一回事） |
+
+IP 直连的旧站点 `zhiban.conf`（80 端口，仅允许 `127.0.0.1/::1`）仍指向 `/var/www/zhiban/console`，
+只用于 SSH 隧道调试；改公网请只动 `zhiban-sidebar.conf`。
+
+### 14.2 控制台要构建两份
+
+```bash
+cd console
+# 内部/隧道版（base=/）
+VITE_API_MODE=real npm run build
+# → /var/www/zhiban/console
+
+# 公网版（base=/console/，script 里已带 VITE_API_MODE=real）
+npm run build:subpath
+# → 整目录 /var/www/zhiban/console-sub/console
+```
+
+- **裸跑 `npm run build` 会构建成 mock 模式**（`build` 脚本不带 `VITE_API_MODE`），线上必须是 real；
+  检查 bundle 里出现 `"LIVE"` 字面量。
+- 两次构建会互相覆盖 `dist/`，必须「构建 → 发布」交替做，不要连着构建两次再发布。
+- 公网版是 `dist/{index.html,assets}`，要整目录放进 `console-sub/console/`，**不要铺到 `console-sub/` 上一层**（踩过 404）。
+
+### 14.3 构建机与分支基线
+
+- **在本地构建，不要在 VM 上构建。** VM 约 2 GB 内存，`vite build` 会把 swap 打满、sshd 失联。
+- 构建前确认代码基线：`git fetch origin main`，并 **先合入 main 再部署**（`git merge origin/main`），
+  避免本地落后的 `plugins/**` 覆盖线上已更新的代码（2026-11-11 事故）。
+- 线上如果还带着**未合并**的改动（例如线上已有某个未合并 PR 的前端），不要直接用当前分支构建，
+  否则会把那些改动冲掉。做法：从线上基线建临时快照分支（或 detached worktree），cherry-pick 未合并改动后
+  再叠加本次改动构建；发布后快照分支即可删除。
+- **先确认线上产物对应的源码基线，再选构建树。** main 不一定等于线上：线上可能包含未合并的
+  控制台修复（2026-12-03 就出过事故——用 main 系分支重建，冲掉了 `feat/h5-volc-tts` 上未合并的
+  `mediaKind=other` 兜底，服务流白屏报 `Cannot read properties of undefined (reading 'label')`）。
+  不确定时先看上一版产物来源或本文件/部署记录里的快照构成，按那个基线重建。
+- 后端口文件用工作区覆盖部署时，先备份；合并后要从 main 干净重建一次，避免下次 reset 回退。
+
+### 14.4 前端发布步骤
+
+```bash
+# 1. 上传到临时目录
+rsync -az --delete dist/ ubuntu@43.167.159.74:/tmp/console-dist-new/
+
+# 2. 服务器上先备份旧产物，再整目录替换
+sudo cp -a /var/www/zhiban/console-sub/console /var/www/zhiban/console-sub/console.bak-$(date +%Y%m%d%H%M)
+sudo rsync -az --delete /tmp/console-dist-new/ /var/www/zhiban/console-sub/console/
+sudo chown -R www-data:www-data /var/www/zhiban/console-sub/console
+
+# 3. 冒烟
+curl -sI https://zhiban.xrunda.com/console/ | head -1          # 200
+curl -s  https://zhiban.xrunda.com/console/ | grep -o 'assets/index-[^"]*'
+curl -sI https://zhiban.xrunda.com/zhiban/api/auth/session | head -1   # 401
+```
+
+前端发布不需要重启 `dsh-zhiban`；只有覆盖了 `src/`、`plugins/` 才需要。
+
+### 14.5 后端/插件发布步骤
+
+```bash
+sudo cp -a /opt/zhiban/app/src /opt/zhiban/app/src.bak-$(date +%Y%m%d%H%M)
+sudo cp -a /opt/zhiban/app/plugins /opt/zhiban/app/plugins.bak-$(date +%Y%m%d%H%M)
+# 覆盖文件后：
+sudo systemctl restart dsh-zhiban
+sudo systemctl is-active dsh-zhiban && sudo systemctl show -p NRestarts dsh-zhiban
+ss -ltn | grep 3080
+sudo journalctl -u dsh-zhiban --since '5 min ago' --no-pager | grep -iE 'error|warn' | head
+```
+
+重启后通常要等 5–15 秒才监听 3080，期间 curl 失败属正常。**不要把 journal 里带 `?token=` 的启动地址整段贴出来。**
+
+### 14.6 已踩过的坑
+
+| 现象 | 原因与处理 |
+|---|---|
+| `/console/` 404 | 产物铺错层级（应为 `console-sub/console/index.html`）；或构建成了 mock |
+| 登录提示「请求来源不合法」 | nginx `proxy_set_header Host` 丢了端口，应写 `Host $http_host` |
+| H5 照片上传 413 | 公开站点 `client_max_body_size` 要 ≥ 20m（64k 只够侧边栏） |
+| `llms.txt`/`robots.txt` 乱码 | 静态 `.txt` 的 Content-Type 来自 mime.types，需 `charset utf-8; charset_types text/plain;` |
+| H5 被搜索引擎收录 | `/h5/` 三处 location 都要带 `X-Robots-Tag "noindex, nofollow"` |
+| 改完前端页面没变化 | `index.html` no-store 已设，但浏览器可能缓存旧 bundle；强制刷新或核对 `assets/index-*.js` hash |
+| 服务流白屏，报 `Cannot read properties of undefined (reading 'label')` | 控制台基线选错，丢了 `mediaKind=other` 兜底；按线上真实基线（含 `3e484f6`）重建 |
+| 本机 SSH 连不上 VM | 先区分是不是本机代理/TUN：`nc -z 43.167.159.74 22` 通而 `ssh` 断，换 `ssh -B en0` 或把该 IP 加进代理直连规则 |
+| 停机改存储后数据错乱 | 先停服务、备份 JSON，owner 保持 `zhiban`、`0600`；`zhiban_wecom` 的 meta 记录包 `{value}`，H5 存储是平铺表，别混 |
+
+### 14.7 发布后验收（每次必做）
+
+- [ ] 公网 `/console/`、`/console/login` 200，新 `assets/index-*.js` 200
+- [ ] `/`（官网）、`/h5/`、`/sidebar/` 未受影响的 200
+- [ ] `/zhiban/api/auth/session` 未登录 401
+- [ ] 涉及后端时：`dsh-zhiban` active、`NRestarts=0`、3080 在听、journal 无 error/warn
+- [ ] 涉及未合并改动时：在 PR 描述里写明「线上 = 某未合并快照 + 本次改动」，合并后需从 main 干净重建
+

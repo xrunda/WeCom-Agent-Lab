@@ -29,6 +29,14 @@ import { TodayPage } from './pages/TodayPage.tsx';
 type Stage = 'boot' | 'login' | 'consents' | 'manifesto' | 'onboarding' | 'privacy' | 'plan' | 'team' | 'records' | 'prefs' | 'article' | 'app';
 type Tab = 'today' | 'calendar' | 'nurture' | 'me';
 
+/** 底栏四个 tab：顺序即指示器的滑动轨道，新增 tab 只需在这里追加 */
+const TABS: ReadonlyArray<{ key: Tab; label: string; icon: IconName }> = [
+  { key: 'today', label: '今天', icon: 'home' },
+  { key: 'calendar', label: '日历', icon: 'calendar' },
+  { key: 'nurture', label: '食养', icon: 'bowl' },
+  { key: 'me', label: '我的', icon: 'user' },
+];
+
 /** 从地址栏提取一次性邀请码并立即清理 URL（不进入历史与分享链接） */
 export function extractInviteCode(): string | null {
   const params = new URLSearchParams(window.location.search);
@@ -229,6 +237,11 @@ export function App() {
   }
 
   // ---------- 主应用：四导航 ----------
+  const activeTabIndex = Math.max(
+    0,
+    TABS.findIndex((item) => item.key === tab),
+  );
+
   return (
     <div>
       {tab === 'today' && (
@@ -283,10 +296,31 @@ export function App() {
         />
       )}
       <nav className="tabbar" aria-label="主导航">
-        <TabButton active={tab === 'today'} onClick={() => setTab('today')} label="今天" icon="home" />
-        <TabButton active={tab === 'calendar'} onClick={() => setTab('calendar')} label="日历" icon="calendar" />
-        <TabButton active={tab === 'nurture'} onClick={() => setTab('nurture')} label="食养" icon="bowl" />
-        <TabButton active={tab === 'me'} onClick={() => setTab('me')} label="我的" icon="user" />
+        <div className="tabbar-items">
+          {/*
+            指示器是一个独立滑块：外层占满一个 tab 的宽度，按当前下标做 transform 过渡，
+            内层白胶囊在切换时整体滑到新位置；文字只显示在胶囊里，随胶囊一起出现。
+          */}
+          <span
+            className="tabbar-indicator"
+            aria-hidden="true"
+            style={{
+              width: `${100 / TABS.length}%`,
+              transform: `translateX(${activeTabIndex * 100}%)`,
+            }}
+          >
+            <span className="tabbar-pill" />
+          </span>
+          {TABS.map((item) => (
+            <TabButton
+              key={item.key}
+              active={tab === item.key}
+              onClick={() => setTab(item.key)}
+              label={item.label}
+              icon={item.icon}
+            />
+          ))}
+        </div>
       </nav>
     </div>
   );
@@ -311,7 +345,7 @@ function TabButton({
       aria-current={active ? 'page' : undefined}
     >
       <Icon name={icon} size={24} strokeWidth={active ? 2 : 1.6} />
-      <span>{label}</span>
+      <span className="tab-label">{label}</span>
     </button>
   );
 }

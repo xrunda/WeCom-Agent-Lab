@@ -167,7 +167,7 @@ export default function AuditSettingsPage() {
       key: 'actor',
       width: 160,
       render: (_, event) => (
-        <Space size={6}>
+        <Space size={6} wrap>
           <Text>{event.actorName}</Text>
           <Tag color={ACTOR_COLORS[event.actorType]} bordered={false}>
             {ACTOR_LABELS[event.actorType]}

@@ -44,6 +44,13 @@ export interface GroupBinding {
   deletedAt: number | null;
 }
 
+export interface GroupDiscoveryResult {
+  listed: number;
+  added: number;
+  refreshed: number;
+  skipped: number;
+}
+
 export const GROUP_STATUS_LABELS: Record<GroupStatus, string> = {
   pending: '待确认',
   serving: '服务中',
@@ -129,6 +136,15 @@ function buildQuery(params: Record<string, string | number | undefined>): string
   }
   const qs = search.toString();
   return qs ? `?${qs}` : '';
+}
+
+/** #106：立即扫描客户群（不等后台 5 分钟定时器） */
+export async function discoverGroupsNow(): Promise<GroupDiscoveryResult> {
+  if (!isMockMode) {
+    return apiRequest<GroupDiscoveryResult>('/groups/discover', { method: 'POST' });
+  }
+  const groups = readState().groups.filter((item) => item.deletedAt === null);
+  return { listed: groups.length, added: 0, refreshed: groups.length, skipped: 0 };
 }
 
 export async function listGroups(query: GroupListQuery = {}): Promise<GroupListResult> {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   bindGroupMember,
   bindPatient,
+  discoverGroupsNow,
   listGroups,
   pendingGroupCount,
   resetGroupsMock,
@@ -76,6 +77,12 @@ describe('服务群 mock 数据', () => {
     const second = await bindGroupMember('grp_04', member!.id);
     expect(second.patient.id).toBe(first.patient.id);
     expect((await listPatients()).items.length).toBe(before);
+  });
+
+  it('立即扫描客户群返回统计', async () => {
+    const result = await discoverGroupsNow();
+    expect(result.listed).toBeGreaterThan(0);
+    expect(result.added).toBe(0);
   });
 
   it('内部成员不能作为服务对象，未知成员报校验错误', async () => {

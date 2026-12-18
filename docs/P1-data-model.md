@@ -683,7 +683,7 @@ Agent 的「办事记录」（患者主页 Tab）。每次工具调用一条。
 
 ### 3.22 chronic_profile（慢病管理，真实实体）
 
-患者域表 `chronic_profiles`，主键 `patientId`。顾问在控制台手工录入，Agent 通过 `chronic_record_write` 从对话中提取；两条入口写同一份档案，用 `source` 区分来源。不存检验报告原文，也不做诊断。
+患者域表 `chronic_profiles`，主键 `patientId`。顾问在控制台手工录入，Agent 通过 `chronic_record_write` 从对话中提取；两条入口写同一份档案，用 `source` 区分来源。对话提取的用药按药名合并，不删除客户没提到的药品。不存检验报告原文，也不做诊断。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|

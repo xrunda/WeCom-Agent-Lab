@@ -6,10 +6,24 @@
  * 轮询 30 秒，页面隐藏时暂停，切回立即刷新。
  */
 import './sidebar.css';
-import { AUTH_START_PATH, SidebarApiError, fetchAgentConfig, fetchContext, postClose, postEvent, postSkipDraft } from './api.ts';
+import {
+  AUTH_START_PATH,
+  SidebarApiError,
+  convertDmCustomer,
+  fetchAgentConfig,
+  fetchContext,
+  postClose,
+  postEvent,
+  postSkipDraft,
+} from './api.ts';
 import { flashRefreshed, markRefreshBusy, render } from './view.ts';
 import type { ViewHandlers } from './view.ts';
-import { WxConfigError, configureAgent, contextQuery, resolveConversation } from './wecom.ts';
+import {
+  WxConfigError,
+  configureAgent,
+  contextQuery,
+  resolveConversationWithDiag,
+} from './wecom.ts';
 import type { ConversationRef, WxLike } from './wecom.ts';
 import type { SidebarState } from './types.ts';
 
@@ -223,10 +237,12 @@ async function start(rootEl: HTMLElement): Promise<void> {
     const config = await fetchAgentConfig(pageUrl);
     await configureAgent(wx, config);
 
-    conversation = await resolveConversation(wx);
+    const resolved = await resolveConversationWithDiag(wx);
+    conversation = resolved.ref;
+    // 无论成功还是未接入都上报会话解析结果：个人微信单聊里 getCurExternalContact
+    // 返回了什么（errMsg / 字段名 / 掩码 id）要对得上诊断日志
+    reportSdkDiag(`conv=${resolved.diag.slice(0, 400)}`);
     if (conversation.kind === 'unsupported') {
-      // 取不到会话时把企微的 err_msg 带进访问日志，否则线上只能看到「未接入服务」
-      reportSdkDiag(`inv=${conversation.detail ?? 'none'}`);
       render(
         rootEl,
         { kind: 'unsupported', reason: 'NO_CONVERSATION' },
@@ -308,12 +324,41 @@ async function skipDraft(rootEl: HTMLElement, id: string): Promise<void> {
   }
 }
 
+/** 单聊「设为客户」：成功刷新成客户速览；失败保留当前视图并在顶部提示 */
+async function convertCurrentDm(rootEl: HTMLElement): Promise<void> {
+  if (!conversation || conversation.kind !== 'dm') return;
+  try {
+    await convertDmCustomer(conversation.externalUserId);
+    await refresh(rootEl);
+  } catch (error) {
+    if (error instanceof SidebarApiError && error.status === 401) {
+      handleAuthFailure();
+      return;
+    }
+    const text = error instanceof SidebarApiError ? error.message : '设为客户失败，请稍后重试';
+    if (lastData) {
+      render(
+        rootEl,
+        { ...lastData, notice: { message: text, retryable: true } },
+        handlers(rootEl, () => void refresh(rootEl)),
+      );
+      return;
+    }
+    render(
+      rootEl,
+      { kind: 'error', message: text, retryable: true },
+      handlers(rootEl, () => void refresh(rootEl)),
+    );
+  }
+}
+
 function handlers(rootEl: HTMLElement, redraw: () => void): ViewHandlers {
   return {
     onRefresh: redraw,
     onRetry: () => void start(rootEl),
     onClose: (id, reason) => void closeItem(rootEl, id, reason),
     onSkipDraft: (id) => void skipDraft(rootEl, id),
+    onConvertDm: () => void convertCurrentDm(rootEl),
     onEvent: (event, itemId) => void postEvent(event, itemId),
     consoleUrl: consoleUrl(),
   };

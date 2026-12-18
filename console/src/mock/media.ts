@@ -11,13 +11,19 @@ export type MediaKind =
   | 'medicine'
   | 'voice'
   | 'file'
-  | 'video';
+  | 'video'
+  /** 血压计/血糖仪等仪器读数照片 */
+  | 'vitals'
+  /** image_classify 的兜底类型：看到了图，但判断不出是餐食/报告/药品 */
+  | 'other';
 
 export interface MediaItem {
   id: string;
   kind: MediaKind;
   url: string;
   label: string;
+  /** 视频关键帧（MM-03）：详情页标注「视频关键帧」而不是普通图片 */
+  frame?: boolean;
 }
 
 const KIND_STYLE: Record<
@@ -31,6 +37,8 @@ const KIND_STYLE: Record<
   voice: { bg: '#fef2f2', accent: '#ef4444', ink: '#7f1d1d', glyph: '音', label: '语音' },
   file: { bg: '#f8fafc', accent: '#64748b', ink: '#334155', glyph: '文', label: '文件' },
   video: { bg: '#fdf4ff', accent: '#d946ef', ink: '#701a75', glyph: '视', label: '视频' },
+  vitals: { bg: '#f0f9ff', accent: '#0ea5e9', ink: '#0c4a6e', glyph: '测', label: '体征' },
+  other: { bg: '#f8fafc', accent: '#64748b', ink: '#334155', glyph: '他', label: '其他' },
 };
 
 /** 生成内联 SVG 占位图；同一 mediaId 颜色稳定，截图和测试可重复 */
@@ -62,8 +70,9 @@ export function mediaUrl(mediaId: string, kind: MediaKind = 'image', label?: str
   return mockMediaDataUri(kind, label);
 }
 
-export function mediaKindLabel(kind: MediaKind): string {
-  return KIND_STYLE[kind].label;
+/** 后端的 mediaKind 可能先于前端枚举扩展；未知值回退成原值，不能让页面崩 */
+export function mediaKindLabel(kind: string): string {
+  return KIND_STYLE[kind as MediaKind]?.label ?? kind;
 }
 
 export interface UploadedMedia {

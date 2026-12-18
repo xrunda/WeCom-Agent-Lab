@@ -106,6 +106,8 @@ export interface PatientGroupView {
   consent: { agreed: number; unknown: number; disagreed: number };
   lastActiveAt?: number;
   demo: boolean;
+  /** dm = 单聊客户转化后的合成服务通道；控制台服务群列表不展示 */
+  kind?: 'dm';
   createdAt: number;
   updatedAt: number;
 }
@@ -149,6 +151,20 @@ export interface PatientRuntimeApi {
   stats(): RuntimeStats;
   /** #37：给 zhiban-guard 的 escalate_to_human 反查患者 */
   patientForSession(sessionId: string): string | undefined;
+  /** 单聊入口：按外部成员找到患者的主服务群，找不到或群未在服务时返回 undefined */
+  patientGroupByExternal(externalUserId: string):
+    | { patientId: string; groupId: string; roomId: string; displayName: string }
+    | undefined;
+  /** 单聊外部联系人 → 客户 Agent 患者（无服务群时建合成单聊通道） */
+  convertExternalContact(input: {
+    externalUserId: string;
+    advisorId?: string;
+    nickname?: string;
+    remark?: string;
+    avatar?: string;
+  }): { patient: Patient; created: boolean };
+  /** 从客户 Agent 移除患者（软删除患者并停用合成单聊通道） */
+  removePatientFromAgent(patientId: string): Patient;
   /** 侧边栏：客户消息已收到、草稿还没推到顾问侧时的生成进度 */
   draftProgress(roomId: string): { state: 'queued' | 'generating'; since: number } | undefined;
   /** 员工发言语义复核：关键词命中后判断是否真的违规；不可用时返回 unknown */
@@ -523,6 +539,7 @@ export function apply(ctx: DshPatientContext, rawConfig: unknown): void {
           consent,
           ...(group.lastActiveAt !== undefined ? { lastActiveAt: group.lastActiveAt } : {}),
           demo: group.demo,
+          ...(group.kind ? { kind: group.kind } : {}),
           createdAt: group.createdAt,
           updatedAt: group.updatedAt,
         };
@@ -558,6 +575,10 @@ export function apply(ctx: DshPatientContext, rawConfig: unknown): void {
           runtime!.patientContextForSession(sessionId),
         stats: () => runtime!.stats(),
         patientForSession: (sessionId) => runtime!.patientForSession(sessionId),
+        patientGroupByExternal: (externalUserId) =>
+          runtime!.patientGroupByExternal(externalUserId),
+        convertExternalContact: (input) => service.convertExternalContact(input),
+        removePatientFromAgent: (patientId) => service.removePatientFromAgent(patientId),
         draftProgress: (roomId) => runtime!.draftProgress(roomId),
         judgeStaffMessage: (input) => staffJudge.judge(input),
         systemPrompt: () => runtime!.systemPrompt(),
@@ -596,7 +617,7 @@ export function apply(ctx: DshPatientContext, rawConfig: unknown): void {
             .map((groupId) => store?.getGroup(groupId))
             .filter(
               (group): group is ManagedGroup =>
-                group !== undefined && group.deletedAt === undefined,
+                group !== undefined && group.deletedAt === undefined && group.kind !== 'dm',
             )
             .map((group) => ({
               id: group.id,

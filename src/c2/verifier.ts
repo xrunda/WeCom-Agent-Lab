@@ -1,6 +1,6 @@
 import { applyTransition } from './state-machine.ts';
 import { diceCoefficient, matchSentMessage, normalizeText } from './matcher.ts';
-import type { Alert, AlertKind, Draft, VerificationResult } from './types.ts';
+import type { Alert, AlertKind, Draft, SentMessage, VerificationResult } from './types.ts';
 import type { ArchivePort, Clock, Store } from './ports.ts';
 
 export interface VerifierConfig {
@@ -88,23 +88,31 @@ export class Verifier {
     // bot-live 场景两者相同，P1 场景靠顾问的 chatId 才能匹配到员工发出的消息。
     const advisor = this.store.getAdvisor(draft.advisorId);
     const fromUser = advisor?.chatId ?? draft.advisorId;
-    let messages = await this.archive.listSentMessages({
-      fromUser,
-      since: anchor - this.config.verifyLookbackMs,
-      until: now,
-    });
-    // 历史数据 / 测试夹具里 chatId 可能不是存档里的发送者，回退到 advisorId
-    if (messages.length === 0 && fromUser !== draft.advisorId) {
-      messages = await this.archive.listSentMessages({
-        fromUser: draft.advisorId,
-        since: anchor - this.config.verifyLookbackMs,
+    const since = anchor - this.config.verifyLookbackMs;
+    let messages: SentMessage[];
+    if (draft.dmCustomerId && this.archive.listDmSentMessages) {
+      // 单聊草稿：只回读「该员工发给该客户」的单聊文字，避免把群消息当成实发
+      messages = await this.archive.listDmSentMessages({
+        fromUser,
+        customerId: draft.dmCustomerId,
+        since,
         until: now,
       });
+    } else {
+      messages = await this.archive.listSentMessages({ fromUser, since, until: now });
+      // 历史数据 / 测试夹具里 chatId 可能不是存档里的发送者，回退到 advisorId
+      if (messages.length === 0 && fromUser !== draft.advisorId) {
+        messages = await this.archive.listSentMessages({
+          fromUser: draft.advisorId,
+          since,
+          until: now,
+        });
+      }
     }
 
     let res = matchSentMessage({
       body: draft.body,
-      expectedRoomId: draft.groupRoomId,
+      expectedRoomId: draft.dmCustomerId ? '' : draft.groupRoomId,
       messages,
       checkedAt: now,
       threshold: this.config.fuzzyThreshold,
@@ -120,8 +128,11 @@ export class Verifier {
     if (res.outcome === 'UNVERIFIED' && !autoAck && draft.ackSource === 'archive') {
       // 回读窗口从确认时间往前 30 分钟，窗口里可能有草稿之前的话。
       // 只取确认之后的发言，否则会把一条无关的旧消息当成实发原文。
+      // 单聊草稿的「本会话」是单聊（roomid 为空），不是草稿挂靠的群
       const inGroup = messages
-        .filter((message) => message.roomid === draft.groupRoomId)
+        .filter((message) =>
+          draft.dmCustomerId ? message.roomid === '' : message.roomid === draft.groupRoomId,
+        )
         .sort((a, b) => a.msgtime - b.msgtime);
       const replied = inGroup.find((message) => message.msgtime >= anchor) ?? inGroup.at(-1);
       if (replied) {

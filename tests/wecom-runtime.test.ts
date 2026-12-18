@@ -64,6 +64,8 @@ function harness(
       | undefined;
     /** #159：追加到首轮存档批里的额外记录（如单聊消息） */
     extraMessages?: Array<Record<string, unknown>>;
+    /** 单聊是否算「受服务会话」；缺省时单聊正文不进缓存 */
+    isServedDm?: (record: { roomid?: string; tolist?: string[]; from?: string }) => boolean;
     /** #159：验证每轮轮询前都会对齐服务群白名单 */
     reconcileServiceGroups?: () => void;
   } = {},
@@ -77,6 +79,7 @@ function harness(
     privateKeyPath: './private_key.pem',
     configPath: './config.txt',
     isServiceGroup: () => true,
+    ...(options.isServedDm ? { isServedDm: options.isServedDm } : {}),
     run: async (args) => {
       pulls += 1;
       const seq = Number(args[1]);
@@ -797,6 +800,58 @@ test('#159 存档单聊进待回复索引：键按登录顾问构造，非客户
   }
 });
 
+test('单聊触发患者回合：投递到主服务群并标记 channel=dm', async () => {
+  const routed: Array<{ msgid: string; roomId: string; text: string; channel?: string }> = [];
+  const h = harness({
+    isServedDm: (record) =>
+      record.roomid === '' && (record.tolist ?? []).includes(ADV),
+    patient: {
+      observeRooms: () => undefined,
+      routeInbound: (message) => {
+        routed.push(message as unknown as { msgid: string; roomId: string; text: string; channel?: string });
+        return {
+          handled: true,
+          decision: { action: 'turn', reason: 'SERVING' },
+        };
+      },
+      handleDraftVerified: async () => undefined,
+      handleAdvisorText: async () => false,
+      patientGroupByExternal: (externalUserId) =>
+        externalUserId === 'wmDMCUST'
+          ? {
+              patientId: 'pat_1',
+              groupId: 'grp_1',
+              roomId: 'wrGROUP1',
+              displayName: '林秀兰',
+            }
+          : undefined,
+    },
+    extraMessages: [
+      {
+        msgid: 'msg_dm_route',
+        action: 'send',
+        from: 'wmDMCUST',
+        tolist: [ADV],
+        roomid: '',
+        msgtime: 1_000_000 - 2_000,
+        msgtype: 'text',
+        text: { content: '我今天早上喝了粥' },
+      },
+    ],
+  });
+  h.runtime.start();
+  try {
+    await h.runtime.pollOnce();
+    const routedDm = routed.find((item) => item.msgid === 'msg_dm_route');
+    assert.ok(routedDm, '单聊应投递到患者回合');
+    assert.equal(routedDm.roomId, 'wrGROUP1', '单聊挂到患者主服务群');
+    assert.equal(routedDm.channel, 'dm');
+    assert.equal(routedDm.text, '我今天早上喝了粥');
+  } finally {
+    await h.runtime.stop();
+  }
+});
+
 test('#160 重启后把窗口内历史消息补进待回复索引，顾问回复按员工身份入索引，且只补建一次', async () => {
   interface ObservedInput {
     msgid?: string;
@@ -912,4 +967,51 @@ test('#159 每轮轮询前都会对齐服务群白名单', async () => {
     h.runtime.stop();
   }
   assert.equal(calls, 2);
+});
+
+test('单聊语音转写失败也要起回合，让顾问能回一句', async () => {
+  const routed: Array<{ text: string; channel?: string }> = [];
+  const h = harness({
+    isServedDm: (record) => record.roomid === '' && (record.tolist ?? []).includes(ADV),
+    patient: {
+      observeRooms: () => undefined,
+      routeInbound: (message) => {
+        routed.push(message as unknown as { text: string; channel?: string });
+        return { handled: true, decision: { action: 'turn', reason: 'SERVING' } };
+      },
+      handleDraftVerified: async () => undefined,
+      handleAdvisorText: async () => false,
+      patientGroupByExternal: () => ({
+        patientId: 'pat_1',
+        groupId: 'grp_1',
+        roomId: 'wrGROUP1',
+        displayName: '林秀兰',
+      }),
+    },
+    extraMessages: [
+      {
+        msgid: 'msg_dm_voice_empty',
+        action: 'send',
+        from: 'wmDMCUST',
+        tolist: [ADV],
+        roomid: '',
+        msgtime: 1_000_000 - 2_000,
+        msgtype: 'voice',
+        voice: { sdkfileid: '', md5sum: '', voice_size: 0, play_length: 2 },
+      },
+    ],
+  });
+  h.runtime.start();
+  try {
+    await h.runtime.pollOnce();
+    // 2 分钟内先等 ASR 延迟重试，不急着发「请再发一次」
+    assert.equal(routed.some((message) => message.text.includes('未能转写')), false);
+    h.clock.advance(130_000);
+    await h.runtime.pollOnce();
+    const item = routed.find((message) => message.text.includes('未能转写'));
+    assert.ok(item, '转写失败的语音也要投递患者回合');
+    assert.equal(item.channel, 'dm');
+  } finally {
+    await h.runtime.stop();
+  }
 });

@@ -78,6 +78,11 @@ export function isExternalCustomerId(id: string): boolean {
   return id.startsWith('wm') || id.startsWith('wo');
 }
 
+/** 单聊媒体落盘目录：单聊没有 roomid，用对端客户 id 隔离，避免全落在根目录 */
+function dmMediaRoom(externalUserId: string): string {
+  return `dm-${externalUserId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+}
+
 /** #160 待回复索引接受的存档消息类型：文字 + 媒体（媒体没有正文，但同样欠回应） */
 const SIDEBAR_MSGTYPES = new Set(['text', 'image', 'voice', 'video', 'file']);
 
@@ -218,6 +223,8 @@ export class WeComArchiveAdapter implements ArchivePort {
   private seq: number;
   private cache: ArchiveRecord[] = [];
   private known = new Set<string>();
+  /** 语音转写失败后的延迟重试次数：每条最多再试 3 轮，覆盖短暂 ASR 故障 */
+  private readonly voiceAttempts = new Map<string, number>();
   /** 本轮 pull 中只计数、未落正文的记录数 */
   private nonServiceCount = 0;
   /** 从持久化 seq 恢复时的起点；回读补拉一次后清空 */
@@ -257,6 +264,8 @@ export class WeComArchiveAdapter implements ArchivePort {
   async pull(): Promise<number> {
     let added = 0;
     this.nonServiceCount = 0;
+    // 先补试上一轮失败的语音：ASR 短时故障不应该让客户语音永久没有正文
+    await this.retryVoiceTranscriptions();
     for (let i = 0; i < this.maxBatches; i += 1) {
       const before = this.seq;
       const out = await this.fetch(this.seq);
@@ -271,6 +280,28 @@ export class WeComArchiveAdapter implements ArchivePort {
       this.log(`存档拉入 ${added} 条${nonService}，seq=${this.seq}`);
     }
     return added;
+  }
+
+  /**
+   * 延迟重试失败的语音转写。
+   *
+   * 单轮内已经重试一次；仍失败时保留 voiceFailed，由后续每轮 pull 再试，
+   * 最多 3 轮、只在 15 分钟内重试。成功后退回正常链路（服务群进回合，
+   * 单聊等下一轮或占位兜底）。
+   */
+  private async retryVoiceTranscriptions(): Promise<void> {
+    const now = Date.now();
+    for (const record of this.cache) {
+      if (record.msgtype !== 'voice' || record.text?.content) continue;
+      if (record.voiceFailed !== true) continue;
+      if (now - (record.msgtime ?? 0) > 15 * 60_000) continue;
+      const attempts = this.voiceAttempts.get(record.msgid) ?? 0;
+      if (attempts >= 3) continue;
+      this.voiceAttempts.set(record.msgid, attempts + 1);
+      record.voiceFailed = false;
+      await this.transcribeVoiceMessage(record);
+      if (record.text?.content) this.voiceAttempts.delete(record.msgid);
+    }
   }
 
   async listSentMessages(params: {
@@ -308,6 +339,34 @@ export class WeComArchiveAdapter implements ArchivePort {
       .map((r) => ({
         msgid: r.msgid,
         roomid: r.roomid ?? '',
+        from: r.from,
+        text: r.text?.content ?? '',
+        msgtime: r.msgtime,
+      }));
+  }
+
+  /** 单聊核验：员工发给指定客户的文字（单聊 roomid 为空串） */
+  async listDmSentMessages(params: {
+    fromUser: string;
+    customerId: string;
+    since: number;
+    until: number;
+  }): Promise<SentMessage[]> {
+    await this.pull();
+    return this.cache
+      .filter(
+        (r) =>
+          (r.roomid === undefined || r.roomid === '') &&
+          r.action === 'send' &&
+          r.msgtype === 'text' &&
+          r.from === params.fromUser &&
+          (r.tolist ?? []).includes(params.customerId) &&
+          r.msgtime >= params.since &&
+          r.msgtime <= params.until,
+      )
+      .map((r) => ({
+        msgid: r.msgid,
+        roomid: '',
         from: r.from,
         text: r.text?.content ?? '',
         msgtime: r.msgtime,
@@ -524,9 +583,9 @@ export class WeComArchiveAdapter implements ArchivePort {
     for (const record of this.cache) {
       if (record.roomid !== undefined && record.roomid !== '') continue;
       if (typeof record.msgtime !== 'number') continue;
-      if (record.msgtype !== 'text' && !(params.includeMedia && record.msgtype === 'image')) {
-        continue;
-      }
+      const msgtype = record.msgtype ?? '';
+      if (!SIDEBAR_MSGTYPES.has(msgtype)) continue;
+      if (!params.includeMedia && msgtype !== 'text') continue;
       if (record.msgtime < params.since || record.msgtime > params.until) continue;
 
       const from = record.from;
@@ -554,6 +613,10 @@ export class WeComArchiveAdapter implements ArchivePort {
         ...(media.mediaMd5 ? { mediaMd5: media.mediaMd5 } : {}),
         ...(media.mediaSize !== undefined ? { mediaSize: media.mediaSize } : {}),
         ...(media.mediaFailed !== undefined ? { mediaFailed: media.mediaFailed } : {}),
+        ...(media.framePaths && media.framePaths.length > 0
+          ? { framePaths: media.framePaths }
+          : {}),
+        ...(media.videoPath ? { videoPath: media.videoPath } : {}),
         tolist: to,
       });
     }
@@ -688,17 +751,25 @@ export class WeComArchiveAdapter implements ArchivePort {
       this.known.add(message.msgid);
       const inRoom = this.isServiceGroup(message.roomid ?? '');
       // 受服务单聊（顾问↔客户）正文入缓存；其余单聊与正文不进任何存储，
-      // 只留元数据；媒体下载仍只对服务群生效（#31 / #54 / #159）。
+      // 只留元数据。客户发来的单聊媒体与群媒体一样处理（#159 后续）：
+      // 图片落盘、语音转写、视频抽帧，供待回复索引展示内容。
       const served = inRoom || this.isServedDm?.(message) === true;
+      const dmExternal = !inRoom && served && isExternalCustomerId(message.from);
+      const mediaRoom = inRoom
+        ? (message.roomid ?? '')
+        : dmExternal
+          ? dmMediaRoom(message.from)
+          : undefined;
       const record = served ? message : { ...message, text: undefined };
       this.cache.push(record);
       added += 1;
-      if (inRoom) {
-        if (!quiet) this.log(`  记录 ${describeRecord(message)}`);
-        if (withMedia && message.msgtype === 'image') await this.fetchMedia(record);
-        if (withMedia && message.msgtype === 'voice') await this.transcribeVoiceMessage(record);
-        if (withMedia && message.msgtype === 'video') await this.processVideoMessage(record);
-      } else if (!served && !quiet) {
+      if (inRoom && !quiet) this.log(`  记录 ${describeRecord(message)}`);
+      if ((inRoom || dmExternal) && withMedia) {
+        if (message.msgtype === 'image') await this.fetchMedia(record, mediaRoom);
+        if (message.msgtype === 'voice') await this.transcribeVoiceMessage(record);
+        if (message.msgtype === 'video') await this.processVideoMessage(record, mediaRoom);
+      }
+      if (!inRoom && !served && !quiet) {
         this.nonServiceCount += 1;
       }
     }
@@ -712,7 +783,10 @@ export class WeComArchiveAdapter implements ArchivePort {
   }
 
   /** #54：图片落盘；失败只标记 media_failed，不中断整轮拉取 */
-  private async fetchMedia(record: ArchiveRecord & ArchiveMediaFields): Promise<void> {
+  private async fetchMedia(
+    record: ArchiveRecord & ArchiveMediaFields,
+    roomId = record.roomid ?? '',
+  ): Promise<void> {
     if (!this.media) return;
     const image = record.image;
     const sdkfileid = typeof image?.sdkfileid === 'string' ? image.sdkfileid : '';
@@ -724,7 +798,7 @@ export class WeComArchiveAdapter implements ArchivePort {
     try {
       const saved = await this.media.save({
         sdkfileid,
-        roomId: record.roomid ?? '',
+        roomId,
         msgId: record.msgid,
         expectedMd5: typeof image?.md5 === 'string' ? image.md5 : undefined,
         expectedSize: typeof image?.filesize === 'number' ? image.filesize : undefined,
@@ -762,28 +836,32 @@ export class WeComArchiveAdapter implements ArchivePort {
       return;
     }
 
-    let text: string;
-    try {
-      const audio = await this.media.download({
-        sdkfileid,
-        expectedMd5: typeof voice?.md5sum === 'string' ? voice.md5sum : undefined,
-      });
-      // 只记大小，不记音频内容
-      this.log(`  语音拉取 msgid=${tailId(record.msgid)} size=${audio.size}`);
-      text = (await transcribe(audio.buffer)).trim();
-    } catch (error) {
-      const code =
-        error instanceof Error && 'code' in error
-          ? String((error as { code: unknown }).code)
-          : 'VOICE_FAILED';
-      record.voiceFailed = true;
-      this.log(`  语音转写失败 msgid=${tailId(record.msgid)}：${code}`);
-      return;
+    let text = '';
+    let lastCode = 'VOICE_FAILED';
+    // ASR 偶发超时/5xx：重试一次再放弃，避免一条语音因为瞬时故障整轮丢失
+    for (let attempt = 0; attempt < 2 && text === ''; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      try {
+        const audio = await this.media.download({
+          sdkfileid,
+          expectedMd5: typeof voice?.md5sum === 'string' ? voice.md5sum : undefined,
+        });
+        // 只记大小，不记音频内容
+        this.log(`  语音拉取 msgid=${tailId(record.msgid)} size=${audio.size}`);
+        text = (await transcribe(audio.buffer)).trim();
+        if (text === '') lastCode = 'VOICE_EMPTY';
+      } catch (error) {
+        lastCode =
+          error instanceof Error && 'code' in error
+            ? String((error as { code: unknown }).code)
+            : 'VOICE_FAILED';
+      }
     }
-
     if (text === '') {
       record.voiceFailed = true;
-      this.log(`  语音识别结果为空 msgid=${tailId(record.msgid)}`);
+      this.log(`  语音转写失败 msgid=${tailId(record.msgid)}：${lastCode}`);
       return;
     }
 
@@ -799,7 +877,10 @@ export class WeComArchiveAdapter implements ArchivePort {
    * 任何一步失败都不丢消息：写兜底文案，让 Agent 生成「请客户用文字或语音补充」
    * 的草稿，而不是静默丢弃。日志只记大小与错误码，不含正文。
    */
-  private async processVideoMessage(record: ArchiveRecord & ArchiveMediaFields): Promise<void> {
+  private async processVideoMessage(
+    record: ArchiveRecord & ArchiveMediaFields,
+    roomId = record.roomid ?? '',
+  ): Promise<void> {
     const transcribe = this.config.transcribeVoice;
     const mediaConfig = this.config.media;
     if (!transcribe || !this.media || !mediaConfig) return;
@@ -820,7 +901,7 @@ export class WeComArchiveAdapter implements ArchivePort {
       });
       this.log(`  视频拉取 msgid=${tailId(record.msgid)} size=${bytes.buffer.length}`);
 
-      const dir = join(mediaConfig.rootDir, record.roomid ?? '');
+      const dir = join(mediaConfig.rootDir, roomId);
       await mkdir(dir, { recursive: true });
       const videoPath = join(dir, `${record.msgid}.mp4`);
       await writeFile(videoPath, bytes.buffer);

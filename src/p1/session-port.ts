@@ -31,12 +31,19 @@ export interface PatientSessionPort {
 export interface EnqueueAgentDraftInput {
   advisorId: string;
   groupRoomId: string;
+  /** 草稿上的展示群名；单聊草稿没有真实服务群时也由这里带上 */
+  groupName?: string;
   patientId: string;
   customerId: string;
   customerName: string;
   lastInboundAt?: number;
   inboundMessageIds: string[];
   mediaIds: string[];
+  /** MM-03：视频原件路径，详情页播放原视频 */
+  videoPath?: string;
+  /** 单聊触发的草稿：带外部客户 id，核验回读单聊 */
+  channel?: 'group' | 'dm';
+  dmCustomerId?: string;
   /** #55：图片类型，用于卡片标注与质检 */
   mediaKinds?: string[];
   inboundSummary: string;

@@ -1,4 +1,4 @@
-import { EditOutlined, FilePdfOutlined } from '@ant-design/icons';
+import { EditOutlined, FilePdfOutlined, SettingOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -6,6 +6,8 @@ import {
   DatePicker,
   Descriptions,
   Drawer,
+  Dropdown,
+  Input,
   Modal,
   Space,
   Spin,
@@ -14,6 +16,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import type { MenuProps } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
@@ -31,6 +34,7 @@ import {
   CONSENT_LABELS,
   getPatientDetail,
   PATIENT_STATUS_LABELS,
+  removePatientFromAgent,
   type PatientDetail,
 } from '../../mock/patients.ts';
 import { ActionsTab } from './tabs/ActionsTab.tsx';
@@ -91,6 +95,9 @@ export function AgentDrawer({
   const [exportRange, setExportRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [exporting, setExporting] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeInput, setRemoveInput] = useState('');
+  const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
     if (!patientId) {
@@ -151,6 +158,44 @@ export function AgentDrawer({
     }
   }, [exportRange, message, patient]);
 
+  const openRemove = useCallback(() => {
+    setRemoveInput('');
+    setRemoveOpen(true);
+  }, []);
+
+  const expectedName = patient?.displayName.trim() ?? '';
+  const removeMatches = removeInput.trim() !== '' && removeInput.trim() === expectedName;
+
+  const submitRemove = useCallback(async () => {
+    if (!patient) return;
+    if (removeInput.trim() !== patient.displayName.trim()) {
+      message.warning('输入的名字与客户名不一致');
+      return;
+    }
+    setRemoving(true);
+    try {
+      await removePatientFromAgent(patient.id);
+      message.success('已从客户 Agent 移除，历史记录保留');
+      setRemoveOpen(false);
+      onClose();
+      onChanged();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '移除失败');
+    } finally {
+      setRemoving(false);
+    }
+  }, [message, onChanged, onClose, patient, removeInput]);
+
+  const actionItems: MenuProps['items'] = [
+    ...(can('export')
+      ? [{ key: 'export', label: '导出服务记录', icon: <FilePdfOutlined /> }]
+      : []),
+    ...(can('export') && can('patient.write') ? [{ type: 'divider' as const }] : []),
+    ...(can('patient.write')
+      ? [{ key: 'remove', label: '从客户 Agent 移除', danger: true }]
+      : []),
+  ];
+
   return (
     <>
     <Drawer
@@ -158,11 +203,23 @@ export function AgentDrawer({
       onClose={onClose}
       width={920}
       destroyOnHidden
+      className="patient-agent-drawer"
       extra={
-        patient && can('export') ? (
-          <Button icon={<FilePdfOutlined />} onClick={openExport}>
-            导出服务记录
-          </Button>
+        patient && actionItems.length > 0 ? (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: actionItems,
+              onClick: ({ key }) => {
+                if (key === 'export') openExport();
+                if (key === 'remove') openRemove();
+              },
+            }}
+          >
+            <Button icon={<SettingOutlined />} aria-label="更多操作">
+              操作
+            </Button>
+          </Dropdown>
         ) : undefined
       }
       title={
@@ -181,7 +238,7 @@ export function AgentDrawer({
                 </Tag>
               </Tooltip>
             ) : null}
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 14 }}>
               陪伴 {daysSince(patient.accompaniedSince)} 天 · 记忆 {patient.memoryCount} 条 ·
               待执行 {patient.pendingPlanCount} 个
             </Text>
@@ -214,7 +271,7 @@ export function AgentDrawer({
             />
           ) : (
             <div className="agent-identity-line">
-              <Text type="secondary" style={{ fontSize: 12 }}>
+              <Text type="secondary" style={{ fontSize: 14 }}>
                 该 Agent 对应{term}：<Text strong>{detail.patient.displayName}</Text>
                 {detail.patient.nickname && detail.patient.nickname !== detail.patient.displayName
                   ? `（群昵称 ${detail.patient.nickname}）`
@@ -356,6 +413,44 @@ export function AgentDrawer({
         />
         {isMockMode ? (
           <Alert type="info" showIcon message="演示模式不生成 PDF" description={MOCK_EXPORT_NOTICE} />
+        ) : null}
+      </Space>
+    </Modal>
+
+    <Modal
+      open={removeOpen}
+      title={`把「${patient?.displayName ?? ''}」移出客户 Agent？`}
+      okText="移出客户 Agent"
+      cancelText="保留"
+      okButtonProps={{ danger: true, disabled: !removeMatches }}
+      confirmLoading={removing}
+      onOk={() => void submitRemove()}
+      onCancel={() => {
+        if (!removing) setRemoveOpen(false);
+      }}
+      destroyOnHidden
+    >
+      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Alert
+          type="warning"
+          showIcon
+          message="移出后不再为他生成草稿；微信好友关系不变，之后可在「微信客户」重新设为客户。历史记录保留。"
+        />
+        <Text>
+          为防止误操作，请输入客户名「<Text strong>{patient?.displayName}</Text>」确认：
+        </Text>
+        <Input
+          value={removeInput}
+          onChange={(event) => setRemoveInput(event.target.value)}
+          placeholder="输入客户名"
+          autoFocus
+          aria-label="输入客户名确认移除"
+          onPressEnter={() => {
+            if (removeMatches && !removing) void submitRemove();
+          }}
+        />
+        {removeInput.trim() !== '' && !removeMatches ? (
+          <Text type="danger">输入的名字与客户名不一致</Text>
         ) : null}
       </Space>
     </Modal>

@@ -143,9 +143,11 @@ export function RecordsPage({ onBack, onUnauthorized }: Props) {
       )}
 
       {archiveMeals.length > 0 && (
-        <section className="archive-meals" aria-label="服务群里的餐食">
-          <h2 className="archive-meals__title">服务群里的记录</h2>
-          <p className="muted archive-meals__hint">来自你在服务群里发的消息，团队也在看同一份。</p>
+        <section className="archive-meals" aria-label="群聊或单聊里的餐食">
+          <h2 className="archive-meals__title">群聊或单聊里的记录</h2>
+          <p className="muted archive-meals__hint">
+            来自你在服务群或单聊里发的消息，团队也在看同一份。
+          </p>
           <ul className="archive-meals__list">
             {archiveMeals.map((meal) => (
               <li className="archive-meal" key={meal.id}>
@@ -161,6 +163,9 @@ export function RecordsPage({ onBack, onUnauthorized }: Props) {
                 <div className="archive-meal__body">
                   <p className="archive-meal__head">
                     <span className="chip chip--done">{MEAL_LABEL[meal.mealType] ?? '餐食'}</span>
+                    <span className="chip chip--done">
+                      {meal.channel === 'dm' ? '单聊' : '群聊'}
+                    </span>
                     <span className="muted archive-meal__time">
                       {new Date(meal.occurredAt).toLocaleTimeString('zh-CN', {
                         hour: '2-digit',
