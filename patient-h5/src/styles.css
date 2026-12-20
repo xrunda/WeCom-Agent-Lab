@@ -2301,6 +2301,38 @@ dialog:modal {
   font-weight: 700;
 }
 
+.sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.sheet__head h2 {
+  margin: 0;
+}
+
+.sheet__close {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f2f5f1;
+  color: var(--ink-soft);
+  font-size: 17px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sheet__close:active {
+  transform: scale(0.94);
+}
+
 .sheet__method {
   margin: 4px 0;
   font-size: 15px;
@@ -2314,6 +2346,11 @@ dialog:modal {
   flex-direction: column;
   gap: 8px;
   margin: 8px 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding: 8px 0 4px;
 }
 
 .sheet__row {
@@ -3201,20 +3238,68 @@ dialog:modal {
   transform: scale(0.96);
 }
 
-/* 记录面板的拍摄区：按钮 + 预览 + 状态都在同一块，避免「点了没反应」 */
+/* 记录面板的拍摄区：一行紧凑入口；已选媒体预览单独置顶（.record-preview） */
 .capture-card {
-  margin: 4px 0 12px;
-  padding: 14px;
+  margin: 2px 0 10px;
+}
+
+.capture-card__hint {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+/* 已选媒体预览：紧跟标题置顶，拍完立刻看得见 */
+.record-preview {
+  margin: 6px 0 12px;
+  padding: 8px;
   border-radius: 14px;
   background: #f6f8f4;
   border: 1px solid rgba(30, 60, 40, 0.08);
 }
 
-.capture-card__hint {
-  margin: 0 0 10px;
+.record-preview__media {
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #0b1210;
+  display: block;
+}
+
+.record-preview__video-fallback {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px dashed rgba(30, 60, 40, 0.2);
+}
+
+.record-preview__emoji {
+  font-size: 30px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.record-preview__fallback-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.record-preview__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
   font-size: 13px;
   color: var(--ink-soft);
-  line-height: 1.5;
 }
 
 .capture-card__actions {
@@ -3367,25 +3452,27 @@ dialog:modal {
   color: var(--accent);
 }
 
-/* 记录面板：文字常显，拍照 / 相册 / 录像 / 语音 2×2 等宽大按钮 */
+/* 记录面板：紧凑一行入口（拍照 / 相册 / 录像 / 语音），像阿福一样不抢文字框的位置 */
 .capture-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 6px;
 }
 
 .capture-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 14px 8px;
-  border-radius: 14px;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 8px 4px;
+  border-radius: 12px;
   border: 1px solid rgba(30, 60, 40, 0.16);
   background: #fff;
   color: var(--ink);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -3401,8 +3488,37 @@ dialog:modal {
 }
 
 .capture-tile__emoji {
-  font-size: 24px;
+  font-size: 20px;
   line-height: 1;
+}
+
+/* 感受（可选）折叠起来，不占首屏 */
+.record-more {
+  margin: 2px 0 8px;
+}
+
+.record-more summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--ink-soft);
+  padding: 6px 0;
+  list-style: none;
+}
+
+.record-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.record-more summary::before {
+  content: '▸ ';
+}
+
+.record-more[open] summary::before {
+  content: '▾ ';
+}
+
+.record-more .field {
+  margin: 6px 0 0;
 }
 
 .audio-card {
@@ -3466,8 +3582,8 @@ dialog:modal {
 
 /* 记录面板：说明「群里发也一样」，H5 只是静默补充通道 */
 .record-channel-hint {
-  margin: -4px 0 12px;
-  font-size: 12.5px;
+  margin: 0 0 8px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--ink-soft);
 }

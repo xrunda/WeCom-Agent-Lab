@@ -637,6 +637,8 @@ export interface RecordMediaView {
   errorCode?: string;
   /** 视频首帧封面对象 key；有则可直接显示缩略图 */
   posterKey?: string;
+  /** 视频 H.264 转码副本 key；有则可通过 /media/:id?playback=1 回放 */
+  playbackKey?: string;
   uploadedAt?: number;
 }
 

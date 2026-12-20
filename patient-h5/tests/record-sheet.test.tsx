@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RecordSheet } from '../src/components/RecordSheet.tsx';
 
+// 转写轮询有 2s 间隔、最长 60s；单测里直接短路，避免用例结束后还挂着定时器
+vi.mock('../src/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/api.ts')>();
+  return { ...actual, waitForTranscript: vi.fn().mockResolvedValue(undefined) };
+});
+
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
 
@@ -183,6 +189,129 @@ describe('RecordSheet', () => {
 
     expect(await screen.findByText(/已记下 · 今天第 2 餐（早餐、午餐）/)).toBeInTheDocument();
     expect(screen.getByText(/下一餐 18:30 晚餐/)).toBeInTheDocument();
+  });
+
+  it('已选媒体预览置顶在输入框和快捷入口之前，一打开就看得到', () => {
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:test'),
+      revokeObjectURL: vi.fn(),
+    });
+    const file = new File([new Uint8Array(1024)], 'lunch.jpg', { type: 'image/jpeg' });
+    const { container } = render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'image', file }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    const preview = container.querySelector('.record-preview')!;
+    const foodInput = screen.getByLabelText(/今天吃了什么/);
+    const photoButton = screen.getByRole('button', { name: '拍照' });
+    expect(preview).toBeTruthy();
+    expect(preview.compareDocumentPosition(foodInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(preview.compareDocumentPosition(photoButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 感受默认折叠，不占首屏
+    expect(screen.getByText('加一句感受（可选）')).toBeInTheDocument();
+  });
+
+  it('保存视频后轮询服务端转码，转好显示可回放预览', async () => {
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:test'),
+      revokeObjectURL: vi.fn(),
+    });
+    const videoFile = new File([new Uint8Array(2 * 1024 * 1024)], 'lunch.mp4', {
+      type: 'video/mp4',
+    });
+    const detail = {
+      ...record,
+      media: [
+        {
+          id: 'med_1',
+          kind: 'video',
+          mimeType: 'video/mp4',
+          bytes: videoFile.size,
+          status: 'done',
+          transcript: '红烧肉、米饭',
+          posterKey: 'med_1-poster.jpg',
+          playbackKey: 'med_1-h264.mp4',
+        },
+      ],
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/records') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(201, record));
+      }
+      if (url.includes('/records/rec_1/media')) {
+        return Promise.resolve(jsonResponse(201, { mediaId: 'med_1', mode: 'server' }));
+      }
+      if (url.endsWith('/records/rec_1')) {
+        return Promise.resolve(jsonResponse(200, detail));
+      }
+      if (url.includes('/records/history')) {
+        return Promise.resolve(jsonResponse(200, { items: [], archiveMeals: [] }));
+      }
+      return Promise.resolve(jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'x' } }));
+    });
+
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'video', file: videoFile }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText('视频已转好，可以回放', {}, { timeout: 3_000 })).toBeInTheDocument();
+    const player = document.querySelector('.record-preview--saved video')!;
+    expect(player).toBeTruthy();
+    expect(player.getAttribute('src')).toBe('/zhiban/h5/media/med_1?playback=1');
+    expect(player.getAttribute('poster')).toBe('/zhiban/h5/media/med_1?poster=1');
+  });
+
+  it('转码没成功时给出兜底说明，不假装能播放', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/records') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(201, record));
+      }
+      if (url.includes('/records/rec_1/media')) {
+        return Promise.resolve(jsonResponse(201, { mediaId: 'med_2', mode: 'server' }));
+      }
+      if (url.endsWith('/records/rec_1')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            ...record,
+            media: [
+              { id: 'med_2', kind: 'video', mimeType: 'video/mp4', bytes: 2048, status: 'failed' },
+            ],
+          }),
+        );
+      }
+      if (url.includes('/records/history')) {
+        return Promise.resolve(jsonResponse(200, { items: [], archiveMeals: [] }));
+      }
+      return Promise.resolve(jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'x' } }));
+    });
+
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'video', file: new File([new Uint8Array(2048)], 'v.mp4', { type: 'video/mp4' }) }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText(/暂时没能生成可播放版本/, {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(document.querySelector('.record-preview--saved video')).toBeNull();
   });
 
   it('保存失败时提示错误且不谎报成功', async () => {
