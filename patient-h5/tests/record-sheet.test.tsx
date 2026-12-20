@@ -143,6 +143,48 @@ describe('RecordSheet', () => {
     expect(body.review.discomfort).toBe('晚饭后有点胀');
   });
 
+  it('保存后回执显示今天第几餐（含群里已入账的餐）与下一餐', async () => {
+    const now = Date.now();
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, record));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        items: [
+          {
+            id: 'rec_1',
+            kind: 'meal',
+            occurredAt: now,
+            occurredDate: '2026-11-25',
+            content: { mealType: 'lunch', confirmedFoods: [{ name: '米饭' }] },
+          },
+        ],
+        archiveMeals: [
+          {
+            id: 'archive_1',
+            occurredAt: now - 3 * 60 * 60 * 1000,
+            mealType: 'breakfast',
+            foods: [{ name: '小米粥' }],
+            hasPhoto: false,
+            channel: 'group',
+          },
+        ],
+      }),
+    );
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        nextMeal={{ scheduledAt: new Date(2026, 11, 20, 18, 30).getTime(), title: '晚餐' }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText(/已记下 · 今天第 2 餐（早餐、午餐）/)).toBeInTheDocument();
+    expect(screen.getByText(/下一餐 18:30 晚餐/)).toBeInTheDocument();
+  });
+
   it('保存失败时提示错误且不谎报成功', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: '发生时间不能晚于现在' } }),
