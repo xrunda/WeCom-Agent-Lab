@@ -1062,7 +1062,9 @@ Set-Cookie: zhiban_session=<opaque>; Path=/; HttpOnly; Secure; SameSite=Lax; Max
 
 角色：admin。请求：`{ "category": "饮食", "title": "晚餐建议", "content": "……", "tags": ["复诊"], "enabled": true }`。响应 `201`：script_template。
 
-- 话术供顾问在企微私聊机器人查询，**不参与 Agent 草稿生成**，也不会自动发送到客户群。
+- 话术供顾问在企微私聊机器人查询；启用的条目也会被挑选成草稿的**语气参考**（见下），但正文永远不会自动发送，草稿仍由顾问确认后手工发出。
+- 响应中的 `hits` 是草稿引用次数：只数成功的 `reply_draft` 里声明的 `citedScriptIds`，同一轮重复 id 只 +1，停用/已删除/未知 id 不计；新建时恒为 `0`。`lastHitAt` 是最近一次引用时间，从未引用为 `null`。
+- 响应中的 `injections` 是草稿提示词注入次数：Runtime 每挑中一条就发一次 `script.injected`，控制台据此 +1；同一回合重复 id 只计一次（含改稿回合）。它与 `hits` 分开，用于区分「检索到但模型没引用」和「压根没检索到」。
 - `category`、`title`、`content` trim 后不能为空；`category` ≤ 30 字、`title` ≤ 60 字、`content` ≤ 2000 字，否则 `422`。
 - `tags` 0–5 个，逐项 trim、去重，每个 1–10 字；`enabled` 缺省 `true`，非布尔值 `422`。
 
@@ -1075,6 +1077,17 @@ Set-Cookie: zhiban_session=<opaque>; Path=/; HttpOnly; Secure; SameSite=Lax; Max
 角色：admin。软删除；响应 `204`。不存在或已删除返回 `404`。
 
 写操作写控制台审计 `script.created` / `script.updated` / `script.deleted`，`detail` 含话术 id、分类、标题与本次改动字段名，**不含正文**。
+
+### 话术如何进入草稿
+
+患者 Agent 每轮按本轮消息从**启用且未删除**的话术里挑最多 3 条，作为 `【团队话术参考】` 注入提示词：
+
+- 匹配顺序：分类名直接出现（4 分）> 内置分类触发词命中（3 分，如「吃/饭/餐」→ 饮食）> 标签命中（2 分）；同分按标题排序。
+- 一条都不相关就不注入，不拿通用话术凑数。
+- 单条截断 300 字，整块上限 900 字。
+- 提示词里带 `id`，模型用到了就填进 `reply_draft.citedScriptIds`，用于 `hits` 统计。
+- 挑中条目时 Runtime 发 `script.injected { scriptIds, turnId, patientId, groupId }`（只带 id，不带正文），控制台据此累加 `injections`。
+- 主动关怀回合（没有患者输入）和沙盒回合不注入。
 
 ### 话术在企微内的查询（1:1）
 

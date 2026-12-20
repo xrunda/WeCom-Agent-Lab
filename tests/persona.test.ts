@@ -129,3 +129,22 @@ test('语音消息在提示词里标注 [语音]，正文用转写结果', () =>
   const prompt = buildTurnPrompt(batch, SETTINGS);
   assert.match(prompt, /\[语音\] 今晚吃什么比较好/);
 });
+
+test('话术参考：排在事实卡之后，并声明只学语气、冲突时以事实卡为准', () => {
+  const prompt = buildTurnPrompt(merged(UNKNOWN), SETTINGS, {
+    factsLines: ['【患者事实卡】', '- 疾病：2 型糖尿病'],
+    scriptLines: [
+      '【团队话术参考（只参考语气和说话结构，不要逐字照搬；与患者事实卡冲突时以事实卡为准）】',
+      '- [饮食] 晚餐建议（scr_1）：晚餐尽量在 19 点前完成。',
+    ],
+  });
+
+  assert.ok(prompt.indexOf('【患者事实卡】') < prompt.indexOf('【团队话术参考'));
+  assert.ok(prompt.indexOf('【团队话术参考') < prompt.indexOf('【本轮新增输入】'));
+  assert.match(prompt, /不要逐字照搬/);
+  assert.match(prompt, /scr_1/);
+
+  // 没有命中就不出现区块
+  const plain = buildTurnPrompt(merged(UNKNOWN), SETTINGS);
+  assert.doesNotMatch(plain, /【团队话术参考/);
+});

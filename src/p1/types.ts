@@ -201,6 +201,8 @@ export interface AgentReplyDraftInput {
   riskLevel: RiskLevel;
   citedMemoryIds: string[];
   citedKnowledgeIds: string[];
+  /** 参考过的话术条目 id，用于命中统计 */
+  citedScriptIds: string[];
 }
 
 export interface AgentReplySkipInput {

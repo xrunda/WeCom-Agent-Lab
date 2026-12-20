@@ -44,6 +44,7 @@ export function validateReplyDraft(args: unknown): ValidationResult<AgentReplyDr
 
   const citedMemoryIds = stringArray(args.citedMemoryIds, 'citedMemoryIds', violations);
   const citedKnowledgeIds = stringArray(args.citedKnowledgeIds, 'citedKnowledgeIds', violations);
+  const citedScriptIds = stringArray(args.citedScriptIds, 'citedScriptIds', violations);
 
   if (violations.length > 0) return { ok: false, violations };
   return {
@@ -54,6 +55,7 @@ export function validateReplyDraft(args: unknown): ValidationResult<AgentReplyDr
       riskLevel: riskLevel as RiskLevel,
       citedMemoryIds,
       citedKnowledgeIds,
+      citedScriptIds,
     },
   };
 }
@@ -86,6 +88,11 @@ export const REPLY_DRAFT_PARAMETERS = {
     },
     citedMemoryIds: { type: 'array', items: STRING, description: '引用的长期记忆 id' },
     citedKnowledgeIds: { type: 'array', items: STRING, description: '引用的知识库条目 id' },
+    citedScriptIds: {
+      type: 'array',
+      items: STRING,
+      description: '参考过的团队话术 id（提示词里附了 id）；只是学了语气没照搬也要填，用于命中统计',
+    },
   },
   required: ['body', 'inboundSummary', 'riskLevel'],
   additionalProperties: false,

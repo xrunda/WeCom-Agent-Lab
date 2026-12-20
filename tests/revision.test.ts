@@ -78,7 +78,7 @@ test('#163 顾问一句话改稿：v1 → 改稿指令 → v2，旧版本失效'
       inboundSummary: '问晚饭怎么吃',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -133,7 +133,7 @@ test('#56 改稿提示词带上指令与目标版本', async () => {
       inboundSummary: '问晚饭',
       riskLevel: 'low',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -230,7 +230,7 @@ test('同一份草稿逐版命中风险，1:1 只提醒一次', async () => {
       inboundSummary: '胸痛',
       riskLevel: 'medium',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
@@ -273,7 +273,7 @@ test('风险提醒发送失败不占用去重窗口，机器人恢复后下一�
       inboundSummary: '胸痛',
       riskLevel: 'medium',
       citedMemoryIds: [],
-      citedKnowledgeIds: [],
+      citedKnowledgeIds: [], citedScriptIds: [],
     });
   };
 
