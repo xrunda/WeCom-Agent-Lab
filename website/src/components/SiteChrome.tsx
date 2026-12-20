@@ -120,6 +120,7 @@ export function SiteFooter() {
               {item.label}
             </Link>
           ))}
+          <Link to="/wecom-sales-pitch">企业微信说明</Link>
         </nav>
         <div className="site-footer__actions">
           <a className="site-footer__console" href={CONSOLE_URL}>登录控制台</a>

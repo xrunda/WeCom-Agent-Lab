@@ -60,6 +60,7 @@ ${OUT_OF_SCOPE.map((line) => `- ${line}`).join('\n')}
 
 - [首页](${absolute(origin, '/')}): 产品定位与「跟着一位客户看一天」的四步流程
 ${pageLines.join('\n')}
+- [企业微信说明](${absolute(origin, '/wecom-sales-pitch')}): 为什么需要企业微信，以及如何从个人微信平滑迁移
 - [预约演示](${WECOM_CONTACT_URL}): 所有预约入口直接打开企业微信获客链接，添加顾问后沟通演示时间
 - [控制台登录](${absolute(origin, CONSOLE_URL)}): 客户方账号登录入口，需要机构分配的账号
 
