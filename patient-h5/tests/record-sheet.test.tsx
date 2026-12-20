@@ -1,7 +1,7 @@
 /**
  * PH5-06 记录面板：餐食保存、回顾可跳过、照片失败不影响已保存记录。
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,13 +72,13 @@ describe('RecordSheet', () => {
     expect(screen.getByRole('button', { name: '早餐' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('选中的视频解码不了时，用文件信息替代黑框，并说明保存后会转文字', async () => {
+  it('选中的视频真正出错（error）时才用文件信息替代黑框，并说明保存后会转文字', async () => {
     Object.assign(URL, {
       createObjectURL: vi.fn(() => 'blob:test'),
       revokeObjectURL: vi.fn(),
     });
     const file = new File([new Uint8Array(2 * 1024 * 1024)], 'lunch.mp4', { type: 'video/mp4' });
-    render(
+    const { container } = render(
       <RecordSheet
         mode="meal"
         defaultMealType="lunch"
@@ -88,8 +88,51 @@ describe('RecordSheet', () => {
       />,
     );
     expect(screen.getByText(/已选好这段视频（2\.0 MB）/)).toBeInTheDocument();
-    expect(await screen.findByText(/无法预览这种视频格式/, {}, { timeout: 3_000 })).toBeInTheDocument();
+    const video = container.querySelector('video')!;
+    expect(video).toBeTruthy();
+    fireEvent.error(video);
+    expect(await screen.findByText(/无法预览这种视频格式/)).toBeInTheDocument();
     expect(screen.getByText(/保存后会自动转成文字/)).toBeInTheDocument();
+  });
+
+  it('iOS 微信不自动加载元数据时，视频仍留在预览里，给出点预览按钮而不是误判失败', async () => {
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:test'),
+      revokeObjectURL: vi.fn(),
+    });
+    const file = new File([new Uint8Array(1024)], 'lunch.mov', { type: 'video/quicktime' });
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'video', file }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('.record-preview video')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /点这里预览视频/ })).toBeInTheDocument();
+    expect(screen.queryByText(/无法预览这种视频格式/)).not.toBeInTheDocument();
+  });
+
+  it('点预览视频播放失败时退回文件卡，不假装能播', async () => {
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:test'),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new Error('no decoder'));
+    const file = new File([new Uint8Array(1024)], 'lunch.mov', { type: 'video/quicktime' });
+    render(
+      <RecordSheet
+        mode="meal"
+        defaultMealType="lunch"
+        initialMedia={{ kind: 'video', file }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /点这里预览视频/ }));
+    expect(await screen.findByText(/无法预览这种视频格式/)).toBeInTheDocument();
   });
 
   it('首屏就有文字框、示例占位和拍照 / 相册 / 录像入口', () => {

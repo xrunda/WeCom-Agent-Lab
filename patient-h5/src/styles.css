@@ -3263,6 +3263,44 @@ dialog:modal {
   display: block;
 }
 
+/* 选中的视频：保留手机竖拍全画面（不裁切），点按钮才起播 */
+.record-preview__stage {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b1210;
+}
+
+.record-preview__stage .record-preview__media {
+  max-height: 220px;
+  object-fit: contain;
+  background: transparent;
+}
+
+.record-preview__play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(10, 20, 16, 0.78);
+  color: #fff;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.record-preview__play:active {
+  transform: translate(-50%, -50%) scale(0.96);
+}
+
 .record-preview__video-fallback {
   display: flex;
   align-items: center;

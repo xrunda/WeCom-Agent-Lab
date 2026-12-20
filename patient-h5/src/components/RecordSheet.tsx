@@ -145,6 +145,10 @@ export function RecordSheet({
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   /** 安卓 webview 解不了 HEVC：别把黑框当预览 */
   const [videoBroken, setVideoBroken] = useState(false);
+  /** 视频元数据已加载（原生控件可播）；iOS 微信不点播放不加载元数据，不能拿它当失败 */
+  const [videoLoadable, setVideoLoadable] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -173,15 +177,12 @@ export function RecordSheet({
     return () => clearInterval(timer);
   }, [recording]);
 
-  // 录好的语音要能回听
+  // 选视频不再用定时器判死刑：iOS 微信不点播放不加载元数据，以前的 1.5s 定时器会把
+  // 本来能播的视频误判成「无法预览」。只在真实 error / 点播放失败时才退回文件卡。
   useEffect(() => {
-    if (!pendingMedia || pendingMedia.kind !== 'video') {
-      setVideoBroken(false);
-      return;
-    }
     setVideoBroken(false);
-    const timer = setTimeout(() => setVideoBroken(true), 1_500);
-    return () => clearTimeout(timer);
+    setVideoLoadable(false);
+    setVideoPlaying(false);
   }, [pendingMedia]);
 
   useEffect(() => {
@@ -220,6 +221,18 @@ export function RecordSheet({
       previewRef.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [pendingMedia]);
+
+  /** 点预览按钮才真正起播：用户手势触发，iOS 微信才会加载并出声；失败才退回文件卡 */
+  const playSelectedVideo = async (): Promise<void> => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      await video.play();
+      setVideoPlaying(true);
+    } catch {
+      setVideoBroken(true);
+    }
+  };
 
   /** 转写结果进来说了算：输入框还空就直接填，已经有字就留着让患者决定 */
   const applyTranscript = (text: string): void => {
@@ -537,16 +550,28 @@ export function RecordSheet({
                   </div>
                 </div>
               ) : (
-                <video
-                  className="record-preview__media"
-                  src={previewSrc ?? undefined}
-                  controls
-                  playsInline
-                  muted
-                  preload="metadata"
-                  onLoadedMetadata={() => setVideoBroken(false)}
-                  onError={() => setVideoBroken(true)}
-                />
+                <div className="record-preview__stage">
+                  <video
+                    ref={videoRef}
+                    className="record-preview__media"
+                    src={previewSrc ?? undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={() => setVideoLoadable(true)}
+                    onPlaying={() => setVideoPlaying(true)}
+                    onError={() => setVideoBroken(true)}
+                  />
+                  {!videoLoadable && !videoPlaying && (
+                    <button
+                      type="button"
+                      className="record-preview__play"
+                      onClick={() => void playSelectedVideo()}
+                    >
+                      ▶ 点这里预览视频
+                    </button>
+                  )}
+                </div>
               )}
               <div className="record-preview__meta">
                 <span>
