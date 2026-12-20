@@ -200,4 +200,65 @@ describe('CalendarPage（一天三餐）', () => {
     const lunchCard = screen.getByText('午餐').closest('article')!;
     expect(within(lunchCard).getByRole('button', { name: '再记一份' })).toBeInTheDocument();
   });
+
+  it('保存后面板停留显示回执，关闭后日历已刷新出这餐', async () => {
+    let saved = false;
+    const savedRecord = {
+      id: 'rec_new',
+      kind: 'meal',
+      occurredAt: new Date(`${todayStr}T12:05:00`).getTime(),
+      occurredDate: todayStr,
+      submittedAt: Date.now(),
+      content: { mealType: 'lunch', confirmedFoods: [{ name: '牛肉面' }] },
+      mediaIds: [],
+      media: [],
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/me')) {
+        return Promise.resolve(
+          jsonResponse(200, { status: 'plan_active', displayName: null, reminderEnabled: true, serverTime: 0 }),
+        );
+      }
+      if (url.endsWith('/calendar')) {
+        return Promise.resolve(jsonResponse(200, calendarBody([item()])));
+      }
+      if (url.includes('/records/recorded-dates')) {
+        return Promise.resolve(jsonResponse(200, { dates: [] }));
+      }
+      if (url.endsWith('/records') && init?.method === 'POST') {
+        saved = true;
+        return Promise.resolve(jsonResponse(201, savedRecord));
+      }
+      if (url.includes('/records/history')) {
+        return Promise.resolve(
+          jsonResponse(200, { items: saved ? [savedRecord] : [], archiveMeals: [] }),
+        );
+      }
+      if (url.includes('/records?date=')) {
+        return Promise.resolve(jsonResponse(200, { items: saved ? [savedRecord] : [] }));
+      }
+      return Promise.resolve(jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'x' } }));
+    });
+
+    render(<CalendarPage onUnauthorized={vi.fn()} onBackToNurture={vi.fn()} onOpenTeam={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('今天吃什么')).toBeInTheDocument());
+    const lunchCard = screen.getByText('午餐').closest('article')!;
+    await userEvent.click(within(lunchCard).getByRole('button', { name: '记录这一餐' }));
+    await screen.findByRole('dialog', { name: '记录这一餐' });
+
+    await userEvent.type(screen.getByLabelText(/今天吃了什么/), '牛肉面');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    // 面板不关闭，回执可见
+    expect(await screen.findByText(/已记下 · 今天第 1 餐（午餐）/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '记录这一餐' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => {
+      const refreshed = screen.getByText('午餐').closest('article')!;
+      expect(within(refreshed).getByText(/牛肉面/)).toBeInTheDocument();
+    });
+  });
 });

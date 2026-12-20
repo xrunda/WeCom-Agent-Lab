@@ -492,9 +492,9 @@ export function CalendarPage({ onUnauthorized, onBackToNurture, onOpenTeam }: Pr
             scheduledAt: mealDraft.suggestion?.scheduledAt ?? Date.now(),
           }}
           onClose={() => setMealDraft(null)}
-          onSaved={(_message) => {
-            setNotice(`${MEAL_LABELS[mealDraft.mealType]}已保存`);
-            setMealDraft(null);
+          onSaved={(message) => {
+            // 保存后不立刻关面板：让患者看到「今天第几餐」的回执；关掉后日历已刷新好
+            setNotice(message);
             void fetchRecordsForDate(selected).then(setRecords).catch(() => undefined);
             loadRecordedDates();
           }}
