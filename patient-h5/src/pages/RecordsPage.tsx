@@ -129,6 +129,7 @@ export function RecordsPage({ onBack, onUnauthorized }: Props) {
                 <span className="chip chip--done">
                   {item.kind === 'meal' ? '餐食' : item.kind === 'evening_review' ? '回顾' : '记录'}
                 </span>
+                {item.kind === 'meal' && <span className="chip chip--soft">这里</span>}
                 <span className="muted followup-item__time">
                   {new Date(item.occurredAt).toLocaleTimeString('zh-CN', {
                     hour: '2-digit',
@@ -143,8 +144,8 @@ export function RecordsPage({ onBack, onUnauthorized }: Props) {
       )}
 
       {archiveMeals.length > 0 && (
-        <section className="archive-meals" aria-label="群聊或单聊里的餐食">
-          <h2 className="archive-meals__title">群聊或单聊里的记录</h2>
+        <section className="archive-meals" aria-label="群里或单聊里的餐食">
+          <h2 className="archive-meals__title">群里或单聊里的记录</h2>
           <p className="muted archive-meals__hint">
             来自你在服务群或单聊里发的消息，团队也在看同一份。
           </p>
@@ -164,7 +165,7 @@ export function RecordsPage({ onBack, onUnauthorized }: Props) {
                   <p className="archive-meal__head">
                     <span className="chip chip--done">{MEAL_LABEL[meal.mealType] ?? '餐食'}</span>
                     <span className="chip chip--done">
-                      {meal.channel === 'dm' ? '单聊' : '群聊'}
+                      {meal.channel === 'dm' ? '单聊' : '群里'}
                     </span>
                     <span className="muted archive-meal__time">
                       {new Date(meal.occurredAt).toLocaleTimeString('zh-CN', {

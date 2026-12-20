@@ -18,6 +18,7 @@ import {
   confirmRecordFoods,
   createEveningReview,
   createMealRecord,
+  fetchRecordHistory,
   isDemoMode,
   newIdempotencyKey,
   uploadRecordMedia,
@@ -29,6 +30,7 @@ import {
 import { isAudioRecordingSupported, startAudioRecording } from '../utils/recorder.ts';
 import type { AudioRecording, RecordingHandle } from '../utils/recorder.ts';
 import { photoPrepareErrorMessage, preparePhotoForUpload } from '../utils/image.ts';
+import { localDateKey, summarizeDayMeals } from '../utils/dayMeals.ts';
 
 const MEAL_LABELS: Record<MealType, string> = {
   breakfast: '早餐',
@@ -89,6 +91,8 @@ interface Props {
   initialMedia?: InitialMedia;
   /** 从日历事项进来时带上标题与时间，面板顶部明确显示 */
   context?: RecordContext;
+  /** 今天还剩的下一餐（来自日历待办），保存后回执里补一句 */
+  nextMeal?: { scheduledAt: number; title: string } | null;
   onClose: () => void;
   onSaved: (message: string, recordId?: string) => void;
 }
@@ -99,6 +103,7 @@ export function RecordSheet({
   linkedCalendarItemId,
   initialMedia,
   context,
+  nextMeal,
   onClose,
   onSaved,
 }: Props) {
@@ -200,6 +205,18 @@ export function RecordSheet({
     setFoodText((current) => (current.trim() === '' ? clean : current));
   };
 
+  /** 保存回执：从今天的统一记录里数第几餐（含群里/单聊已入账的餐） */
+  const refreshReceipt = async (): Promise<void> => {
+    try {
+      const history = await fetchRecordHistory(localDateKey());
+      const summary = summarizeDayMeals(history.items, history.archiveMeals);
+      const types = summary.mealTypesLabel ? `（${summary.mealTypesLabel}）` : '';
+      setSavedFlash(summary.count > 0 ? `已记下 · 今天第 ${summary.count} 餐${types}` : '已记下');
+    } catch {
+      setSavedFlash('已记下');
+    }
+  };
+
   const save = async (): Promise<void> => {
     setError(null);
     setBusy(true);
@@ -230,7 +247,8 @@ export function RecordSheet({
           idempotencyKey: idKey.current,
         });
         setRecordId(record.id);
-        setSavedFlash('已保存 ✓');
+        setSavedFlash('已记下');
+        void refreshReceipt();
         onSaved('已记录这一餐', record.id);
         // 媒体与转写在后台继续，不阻塞按钮：否则会「正在保存…」卡一分钟
         if (pendingMedia) {
@@ -692,6 +710,11 @@ export function RecordSheet({
         {savedFlash && (
           <p className="save-flash" role="status">
             {savedFlash}
+          </p>
+        )}
+        {mode === 'meal' && savedFlash?.startsWith('已记下') && nextMeal && (
+          <p className="save-flash save-flash--next">
+            下一餐 {formatContextTime(nextMeal.scheduledAt)} {nextMeal.title}
           </p>
         )}
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>

@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, fetchMe, fetchProfile, fetchToday } from '../api.ts';
+import { ApiError, fetchMe, fetchProfile, fetchRecordHistory, fetchToday } from '../api.ts';
 import type { CalendarItemView, TodayView } from '../api.ts';
 import { AssetSlot } from '../components/AssetSlot.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -16,6 +16,8 @@ import { ASSETS } from '../assets.ts';
 import { RecordSheet } from '../components/RecordSheet.tsx';
 import type { InitialMedia } from '../components/RecordSheet.tsx';
 import { mealTypeForTime } from '../utils/meals.ts';
+import { localDateKey, summarizeDayMeals } from '../utils/dayMeals.ts';
+import type { DayMealsSummary } from '../utils/dayMeals.ts';
 import { agentBrief, agentMemories } from '../utils/agent.ts';
 import type { AgentMemory } from '../utils/agent.ts';
 
@@ -68,6 +70,39 @@ export function TodayPage({
   const [fallbackCompanionDays, setFallbackCompanionDays] = useState<number | null>(null);
   const [agentName, setAgentName] = useState('知伴');
   const [memories, setMemories] = useState<AgentMemory[]>([]);
+  /** 今日饮食：H5 这里的记录 + 群里/单聊存档的餐，合成一份 */
+  const [dayMeals, setDayMeals] = useState<DayMealsSummary>({
+    meals: [],
+    count: 0,
+    mealTypes: [],
+    mealTypesLabel: '',
+  });
+  const [dayMealsLoading, setDayMealsLoading] = useState(true);
+
+  const dayMealsDate = today?.date ?? localDateKey();
+  /** 两条通道同一份数据；先由 /records/history 客户端合并，不改后端契约 */
+  const reloadDayMeals = (date: string): Promise<void> =>
+    fetchRecordHistory(date)
+      .then((history) => setDayMeals(summarizeDayMeals(history.items, history.archiveMeals)))
+      .catch(() => undefined)
+      .finally(() => setDayMealsLoading(false));
+
+  useEffect(() => {
+    if (!today?.date) return;
+    setDayMealsLoading(true);
+    void reloadDayMeals(today.date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today?.date]);
+
+  // 患者切去企微群发完消息再切回来，刷新一下今日饮食
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') void reloadDayMeals(dayMealsDate);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayMealsDate]);
 
   useEffect(() => {
     fetchMe()
@@ -95,6 +130,16 @@ export function TodayPage({
   const next = today?.nextItem;
   const companionDays = today?.companionDays ?? fallbackCompanionDays;
   const brief = agentBrief({ today, memories });
+  /** 保存回执里的「下一餐」：今天还没到点、待记录的餐食事项 */
+  const upcoming = Date.now();
+  const nextMealItem = [...(today?.items ?? [])]
+    .filter(
+      (item) =>
+        item.feedbackKind === 'record_meal' &&
+        item.status === 'pending' &&
+        item.scheduledAt >= upcoming,
+    )
+    .sort((a, b) => a.scheduledAt - b.scheduledAt)[0];
 
   return (
     <div className="page page-today">
@@ -309,6 +354,55 @@ export function TodayPage({
             </button>
           </section>
 
+          <section className="section day-meals" aria-label="今日饮食">
+            <div className="section-head">
+              <h2>今日饮食</h2>
+            </div>
+            {dayMealsLoading && dayMeals.count === 0 ? (
+              <p className="muted day-meals__loading">正在加载…</p>
+            ) : dayMeals.count === 0 ? (
+              <div className="card day-meals__empty">
+                <p className="muted">
+                  今天还没有记录。在服务群里发照片、语音或文字，或者点下面记一笔。
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-inline"
+                  onClick={() => {
+                    setCaptured(null);
+                    setSheet('meal');
+                  }}
+                >
+                  记这一餐
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="day-meals__summary">
+                  今天已记 {dayMeals.count} 餐
+                  {dayMeals.mealTypesLabel ? `：${dayMeals.mealTypesLabel}` : ''}
+                </p>
+                <ul className="day-meals__list">
+                  {dayMeals.meals.map((meal) => (
+                    <li className="day-meal" key={meal.id}>
+                      <div className="day-meal__head">
+                        <span className="chip chip--done">{meal.mealLabel}</span>
+                        <span className="chip chip--soft">{meal.sourceLabel}</span>
+                        <span className="muted day-meal__time">{formatTime(meal.occurredAt)}</span>
+                      </div>
+                      <p className="day-meal__foods">
+                        {meal.foods.length > 0 ? meal.foods.join('、') : '（未填写食物）'}
+                      </p>
+                      {meal.suspectedDuplicate && (
+                        <p className="day-meal__dup">可能和另一条记录重复，团队会核对。</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
           {today.relatedArticles.length > 0 && (
             <section className="article-card">
               <div className="article-card__body">
@@ -362,6 +456,9 @@ export function TodayPage({
           {...(today?.nextItem && today.nextItem.feedbackKind !== 'checkin'
             ? { linkedCalendarItemId: today.nextItem.id }
             : {})}
+          {...(nextMealItem
+            ? { nextMeal: { scheduledAt: nextMealItem.scheduledAt, title: nextMealItem.title } }
+            : {})}
           {...(captured ? { initialMedia: captured } : {})}
           onClose={() => {
             setSheet(null);
@@ -371,6 +468,7 @@ export function TodayPage({
             setNotice(message);
             setCaptured(null);
             void fetchToday().then(setToday).catch(() => undefined);
+            void reloadDayMeals(dayMealsDate);
           }}
         />
       )}

@@ -197,6 +197,7 @@ export function demoHistory(date?: string): import('../api.ts').RecordHistoryIte
       kind: 'meal',
       occurredAt: Date.now() - 3 * 60 * 60 * 1000,
       occurredDate: localDate(),
+      source: 'patient',
       content: { mealType: 'breakfast', confirmedFoods: [{ name: '小米粥' }, { name: '鸡蛋' }] },
     },
     {
@@ -205,6 +206,21 @@ export function demoHistory(date?: string): import('../api.ts').RecordHistoryIte
       occurredAt: Date.now() - 14 * 60 * 60 * 1000,
       occurredDate: localDate(),
       content: { sleep: 'light', notes: '睡得还行' },
+    },
+  ];
+}
+
+/** 群聊/单聊里提取的餐食（只读），演示「今日饮食」合并两条通道 */
+export function demoArchiveMeals(date?: string): import('../api.ts').ArchiveMealView[] {
+  if (date && date !== localDate()) return [];
+  return [
+    {
+      id: 'archive_h1',
+      occurredAt: Date.now() - 6 * 60 * 60 * 1000,
+      mealType: 'lunch',
+      foods: [{ name: '清蒸鲈鱼' }, { name: '米饭' }, { name: '清炒菠菜' }],
+      hasPhoto: true,
+      channel: 'group',
     },
   ];
 }

@@ -868,6 +868,10 @@ export interface RecordHistoryItem {
   occurredAt: number;
   occurredDate: string;
   content: Record<string, unknown>;
+  /** H5 自己的记录为 patient；群侧记录只读出现在 archiveMeals 里 */
+  source?: 'patient' | 'group_archive';
+  /** 同日同餐疑似重复：只提示，不合并、不删除 */
+  duplication?: { status: string; suspectedIds: string[] };
 }
 
 /** 群存档里提取的餐食（只读）：与控制台「饮食记录」是同一份数据 */
@@ -886,8 +890,8 @@ export async function fetchRecordHistory(
   date?: string,
 ): Promise<{ items: RecordHistoryItem[]; archiveMeals: ArchiveMealView[] }> {
   if (isDemoMode()) {
-    const { demoHistory } = await import('./mock/demo-api.ts');
-    return { items: demoHistory(date), archiveMeals: [] };
+    const { demoHistory, demoArchiveMeals } = await import('./mock/demo-api.ts');
+    return { items: demoHistory(date), archiveMeals: demoArchiveMeals(date) };
   }
   const query = date ? `?date=${encodeURIComponent(date)}` : '';
   return apiRequest<{ items: RecordHistoryItem[]; archiveMeals?: ArchiveMealView[] }>(
