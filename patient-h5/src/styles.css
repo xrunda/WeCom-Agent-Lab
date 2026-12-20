@@ -3292,10 +3292,10 @@ dialog:modal {
   color: var(--primary);
 }
 
-/* 记录面板：媒体优先，三个等宽大按钮 */
+/* 记录面板：文字常显，拍照 / 相册 / 录像 / 语音 2×2 等宽大按钮 */
 .capture-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -3386,6 +3386,14 @@ dialog:modal {
   display: block;
   margin-top: 2px;
   font-size: 12px;
+  color: var(--ink-soft);
+}
+
+/* 记录面板：说明「群里发也一样」，H5 只是静默补充通道 */
+.record-channel-hint {
+  margin: -4px 0 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--ink-soft);
 }
 

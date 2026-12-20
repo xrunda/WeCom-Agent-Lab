@@ -6,6 +6,9 @@
  *
  * MM-02：入口可以直接带一张照片或一段视频进来；上传后等语音转写，
  * 转写结果预填到「吃了什么」，患者改两个字就能确认。补录也可以直接说一句。
+ *
+ * 静默补充通道：文字框常显、拍照/相册/录像/语音并列，少一步进入记录；
+ * 文案默认「在服务群里发也一样」，不把 H5 当成主入口。
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -25,6 +28,7 @@ import {
 } from '../api.ts';
 import { isAudioRecordingSupported, startAudioRecording } from '../utils/recorder.ts';
 import type { AudioRecording, RecordingHandle } from '../utils/recorder.ts';
+import { photoPrepareErrorMessage, preparePhotoForUpload } from '../utils/image.ts';
 
 const MEAL_LABELS: Record<MealType, string> = {
   breakfast: '早餐',
@@ -118,14 +122,13 @@ export function RecordSheet({
   /** 保存完成后的可见反馈（避免「点了没反应」） */
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  /** 默认只给拍摄/录音，文字是次要入口 */
-  const [textMode, setTextMode] = useState(false);
   /** 录完语音选择「转成文字」：保存后把转写当正文 */
   const [preferTranscript, setPreferTranscript] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   /** 安卓 webview 解不了 HEVC：别把黑框当预览 */
   const [videoBroken, setVideoBroken] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const idKey = useRef(newIdempotencyKey());
   const recordingRef = useRef<RecordingHandle | null>(null);
@@ -195,8 +198,6 @@ export function RecordSheet({
     if (clean === '') return;
     setTranscript(clean);
     setFoodText((current) => (current.trim() === '' ? clean : current));
-    // 转写出来了就把文字区展开，患者能直接改
-    setTextMode(true);
   };
 
   const save = async (): Promise<void> => {
@@ -204,8 +205,9 @@ export function RecordSheet({
     setBusy(true);
     try {
       if (mode === 'meal') {
-        if (!recordId && !textMode && !pendingMedia && !stagedAudio) {
-          setError('先拍一张、说一句，或者写几个字');
+        const hasText = foodText.trim() !== '';
+        if (!recordId && !hasText && !pendingMedia && !stagedAudio) {
+          setError('先拍一张、从相册选一张、说一句，或者写几个字');
           return;
         }
         const foods = foodText
@@ -350,6 +352,21 @@ export function RecordSheet({
     void followTranscript(id);
   };
 
+  /** 相册照片：大图或 HEIC 先本地压成 JPEG 再进待上传/上传；压不动给可行动提示，不阻塞文字记录 */
+  const acceptPhoto = async (file: File): Promise<void> => {
+    setMediaState('正在处理照片…');
+    let prepared: File;
+    try {
+      prepared = await preparePhotoForUpload(file);
+    } catch (err) {
+      setMediaState(photoPrepareErrorMessage(err));
+      return;
+    }
+    setMediaState(null);
+    if (recordId) await uploadPhoto(prepared);
+    else setPendingMedia({ kind: 'image', file: prepared });
+  };
+
   /** 记录还没保存就先暂存；已经保存了就直接上传 */
   const pickMedia = async (file: File, kind: 'image' | 'video'): Promise<void> => {
     if (kind === 'image') {
@@ -430,6 +447,7 @@ export function RecordSheet({
             type="file"
             accept="image/*"
             capture="environment"
+            data-testid="meal-photo-input"
             style={{ display: 'none' }}
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -438,10 +456,23 @@ export function RecordSheet({
             }}
           />
           <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            data-testid="meal-gallery-input"
+            style={{ display: 'none' }}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void acceptPhoto(file);
+            }}
+          />
+          <input
             ref={videoInputRef}
             type="file"
             accept="video/*"
             capture="environment"
+            data-testid="meal-video-input"
             style={{ display: 'none' }}
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -450,64 +481,47 @@ export function RecordSheet({
             }}
           />
 
-          {textMode ? (
-            <>
-              <div className="field">
-                <label htmlFor="foods">今天吃了什么</label>
-                <input
-                  id="foods"
-                  value={foodText}
-                  onChange={(event) => setFoodText(event.target.value)}
-                  placeholder="例如：米饭、清蒸鱼、西兰花"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="meal-notes">感受（可选）</label>
-                <input
-                  id="meal-notes"
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  placeholder="吃得怎么样"
-                />
-              </div>
-              {transcript && transcript !== foodText && (
-                <div className="sheet__transcript">
-                  <p className="muted">你说的：{transcript}</p>
-                  <button type="button" className="btn btn-secondary btn-inline" onClick={() => setFoodText(transcript)}>
-                    用这段文字
-                  </button>
-                </div>
-              )}
-              {!recordId && (
-                <button type="button" className="link-toggle" onClick={() => setTextMode(false)}>
-                  改回拍照 / 录音
+          <div className="field">
+            <label htmlFor="foods">今天吃了什么</label>
+            <textarea
+              id="foods"
+              rows={3}
+              value={foodText}
+              onChange={(event) => setFoodText(event.target.value)}
+              placeholder="比如：清蒸鲈鱼、米饭和清炒菠菜"
+            />
+          </div>
+          <p className="record-channel-hint">
+            在服务群里发照片、语音或文字也会记下；不想在群里说，也可以在这里悄悄记。
+          </p>
+
+          <div className="capture-card">
+            <p className="capture-card__hint">选一个就行：拍张照、从相册选一张、录段视频，或者直接说一句。</p>
+            <div className="capture-grid">
+              <button type="button" className="capture-tile" onClick={() => photoInputRef.current?.click()}>
+                <span className="capture-tile__emoji" aria-hidden="true">📷</span>
+                <span>拍照</span>
+              </button>
+              <button type="button" className="capture-tile" onClick={() => galleryInputRef.current?.click()}>
+                <span className="capture-tile__emoji" aria-hidden="true">🖼️</span>
+                <span>相册选图</span>
+              </button>
+              <button type="button" className="capture-tile" onClick={() => videoInputRef.current?.click()}>
+                <span className="capture-tile__emoji" aria-hidden="true">🎬</span>
+                <span>录像</span>
+              </button>
+              {canRecord && (
+                <button
+                  type="button"
+                  className={`capture-tile${recording ? ' is-recording' : ''}`}
+                  onClick={() => void toggleRecording()}
+                >
+                  <span className="capture-tile__emoji" aria-hidden="true">{recording ? '⏹' : '🎙'}</span>
+                  <span>{recording ? `${recordingSeconds}s 结束` : '说一句'}</span>
                 </button>
               )}
-            </>
-          ) : (
-            <div className="capture-card">
-              <p className="capture-card__hint">选一个就行：拍张照片、录段视频，或者直接说一句。</p>
-              <div className="capture-grid">
-                <button type="button" className="capture-tile" onClick={() => photoInputRef.current?.click()}>
-                  <span className="capture-tile__emoji" aria-hidden="true">📷</span>
-                  <span>拍照</span>
-                </button>
-                <button type="button" className="capture-tile" onClick={() => videoInputRef.current?.click()}>
-                  <span className="capture-tile__emoji" aria-hidden="true">🎬</span>
-                  <span>录像</span>
-                </button>
-                {canRecord && (
-                  <button
-                    type="button"
-                    className={`capture-tile${recording ? ' is-recording' : ''}`}
-                    onClick={() => void toggleRecording()}
-                  >
-                    <span className="capture-tile__emoji" aria-hidden="true">{recording ? '⏹' : '🎙'}</span>
-                    <span>{recording ? `${recordingSeconds}s 结束` : '说一句'}</span>
-                  </button>
-                )}
-              </div>
-              {pendingMedia && (
+            </div>
+            {pendingMedia && (
                 <div className="capture-card__preview">
                   {pendingMedia.kind === 'image' ? (
                     <img src={previewSrc ?? undefined} alt="已选好的照片" />
@@ -577,11 +591,23 @@ export function RecordSheet({
                   )}
                 </div>
               )}
-              {!recordId && (
-                <button type="button" className="link-toggle" onClick={() => setTextMode(true)}>
-                  改用文字记录
-                </button>
-              )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="meal-notes">感受（可选）</label>
+            <input
+              id="meal-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="吃得怎么样"
+            />
+          </div>
+          {transcript && transcript !== foodText && (
+            <div className="sheet__transcript">
+              <p className="muted">你说的：{transcript}</p>
+              <button type="button" className="btn btn-secondary btn-inline" onClick={() => setFoodText(transcript)}>
+                用这段文字
+              </button>
             </div>
           )}
           {mediaState && (
@@ -594,6 +620,9 @@ export function RecordSheet({
               <div className="sheet__row">
                 <button type="button" className="btn btn-secondary btn-inline" onClick={() => photoInputRef.current?.click()}>
                   再拍一张（可选）
+                </button>
+                <button type="button" className="btn btn-secondary btn-inline" onClick={() => galleryInputRef.current?.click()}>
+                  从相册选
                 </button>
                 <button type="button" className="btn btn-secondary btn-inline" onClick={() => videoInputRef.current?.click()}>
                   再录一段
