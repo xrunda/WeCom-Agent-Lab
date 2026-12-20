@@ -37,8 +37,7 @@ describe('RecordSheet', () => {
     render(
       <RecordSheet mode="meal" defaultMealType="lunch" linkedCalendarItemId="cal_1" onClose={vi.fn()} onSaved={onSaved} />,
     );
-    // 默认是媒体优先，文字是次要入口
-    await userEvent.click(screen.getByRole('button', { name: '改用文字记录' }));
+    // 文字框常显，不用先点切换入口
     await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭、清蒸鱼');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
@@ -87,20 +86,32 @@ describe('RecordSheet', () => {
     expect(screen.getByText(/保存后会自动转成文字/)).toBeInTheDocument();
   });
 
-  it('保存前就能看到拍照 / 录像入口（不再只有保存后才出现）', () => {
+  it('首屏就有文字框、示例占位和拍照 / 相册 / 录像入口', () => {
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText(/今天吃了什么/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/清蒸鲈鱼、米饭和清炒菠菜/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '拍照' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '相册选图' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '录像' })).toBeInTheDocument();
     expect(screen.getByText(/选一个就行/)).toBeInTheDocument();
-    // 默认不展示文字表单，避免一进来就做选择题
-    expect(screen.queryByLabelText(/今天吃了什么/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '改用文字记录' })).toBeInTheDocument();
+    // 说明群里发也一样，H5 只是静默补充
+    expect(screen.getByText(/在服务群里发照片、语音或文字也会记下/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '改用文字记录' })).not.toBeInTheDocument();
+  });
+
+  it('相册选图不吊起相机，拍照入口仍直接调起相机', () => {
+    render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
+    const photoInput = screen.getByTestId('meal-photo-input');
+    const galleryInput = screen.getByTestId('meal-gallery-input');
+    expect(photoInput).toHaveAttribute('capture', 'environment');
+    expect(galleryInput).not.toHaveAttribute('capture');
+    expect(galleryInput).toHaveAttribute('accept', 'image/*');
   });
 
   it('什么都没选也没填时，提示先拍/说/写，而不是提交空记录', async () => {
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('先拍一张、说一句，或者写几个字');
+    expect(screen.getByRole('alert')).toHaveTextContent('先拍一张、从相册选一张、说一句，或者写几个字');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -138,7 +149,6 @@ describe('RecordSheet', () => {
     );
     const onSaved = vi.fn();
     render(<RecordSheet mode="meal" defaultMealType="lunch" onClose={vi.fn()} onSaved={onSaved} />);
-    await userEvent.click(screen.getByRole('button', { name: '改用文字记录' }));
     await userEvent.type(screen.getByLabelText(/今天吃了什么/), '米饭');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('发生时间不能晚于现在'));
