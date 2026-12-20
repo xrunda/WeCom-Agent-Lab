@@ -9,6 +9,9 @@
  *
  * 静默补充通道：文字框常显、拍照/相册/录像/语音并列，少一步进入记录；
  * 文案默认「在服务群里发也一样」，不把 H5 当成主入口。
+ *
+ * 布局借紧凑一屏：已选媒体预览紧跟标题置顶（拍完就能看到），
+ * 文字框与一行四个入口放在下面；保存后轮询服务端转码结果，转好即回放。
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -18,6 +21,7 @@ import {
   confirmRecordFoods,
   createEveningReview,
   createMealRecord,
+  fetchRecordDetail,
   fetchRecordHistory,
   isDemoMode,
   newIdempotencyKey,
@@ -127,6 +131,15 @@ export function RecordSheet({
   /** 保存完成后的可见反馈（避免「点了没反应」） */
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  /** 已保存的视频：等 media-worker 转出 H.264 / 首帧后换回可播放预览 */
+  const [savedVideo, setSavedVideo] = useState<{
+    mediaId: string;
+    bytes: number;
+    state: 'processing' | 'ready' | 'failed';
+    hasPlayback: boolean;
+    hasPoster: boolean;
+  } | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
   /** 录完语音选择「转成文字」：保存后把转写当正文 */
   const [preferTranscript, setPreferTranscript] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -195,6 +208,17 @@ export function RecordSheet({
       URL.revokeObjectURL(url);
       if (previewUrl.current === url) previewUrl.current = null;
     };
+  }, [pendingMedia]);
+
+  // 选了照片/视频后把弹层拉回顶部，让刚拍的媒体预览露出来
+  useEffect(() => {
+    if (!pendingMedia) return;
+    const dialog = previewRef.current?.closest('dialog');
+    if (dialog && typeof dialog.scrollTo === 'function') {
+      dialog.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      previewRef.current?.scrollIntoView?.({ block: 'start' });
+    }
   }, [pendingMedia]);
 
   /** 转写结果进来说了算：输入框还空就直接填，已经有字就留着让患者决定 */
@@ -294,7 +318,7 @@ export function RecordSheet({
         );
         return;
       }
-      await uploadRecordMedia({
+      const uploaded = await uploadRecordMedia({
         recordId: id,
         kind: 'video',
         blob: media.file,
@@ -302,11 +326,58 @@ export function RecordSheet({
         ...(media.durationMs === undefined ? {} : { durationMs: media.durationMs }),
       });
       setMediaState('视频已保存，正在听你说的话…');
+      if (uploaded.mediaId) {
+        setSavedVideo({
+          mediaId: uploaded.mediaId,
+          bytes: media.file.size,
+          state: 'processing',
+          hasPlayback: false,
+          hasPoster: false,
+        });
+        void pollVideoReady(id, uploaded.mediaId);
+      }
       void followTranscript(id);
     } catch (err) {
       // 媒体失败不影响已保存的记录
       setMediaState(err instanceof Error ? `上传失败：${err.message}` : '上传失败，可重试');
     }
+  };
+
+  /**
+   * 服务端对保存后的视频做 H.264 转码与首帧封面（media-worker），
+   * 这里轮询已有的记录详情接口，转好就换成可回放预览；失败不打断转写提示。
+   */
+  const pollVideoReady = async (id: string, mediaId: string): Promise<void> => {
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      try {
+        const detail = await fetchRecordDetail(id);
+        const media = detail.media?.find((item) => item.id === mediaId);
+        if (media) {
+          const hasPlayback = Boolean(media.playbackKey);
+          const hasPoster = Boolean(media.posterKey);
+          if (hasPlayback || hasPoster || media.status === 'done') {
+            setSavedVideo((current) =>
+              current && current.mediaId === mediaId
+                ? { ...current, state: 'ready', hasPlayback, hasPoster }
+                : current,
+            );
+            return;
+          }
+          if (media.status === 'failed') {
+            setSavedVideo((current) =>
+              current && current.mediaId === mediaId ? { ...current, state: 'failed' } : current,
+            );
+            return;
+          }
+        }
+      } catch {
+        // 轮询失败不打断流程，下一轮再看
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
+    setSavedVideo((current) =>
+      current && current.mediaId === mediaId ? { ...current, state: 'failed' } : current,
+    );
   };
 
   const followTranscript = async (id: string): Promise<void> => {
@@ -430,7 +501,12 @@ export function RecordSheet({
 
   return (
     <Sheet open onClose={onClose} label={mode === 'meal' ? '记录这一餐' : '晚间回顾'}>
-      <h2>{mode === 'meal' ? '记录这一餐' : '晚间回顾'}</h2>
+      <div className="sheet__head">
+        <h2>{mode === 'meal' ? '记录这一餐' : '晚间回顾'}</h2>
+        <button type="button" className="sheet__close" aria-label="关闭" onClick={onClose}>
+          ✕
+        </button>
+      </div>
       {mode === 'meal' && context && (
         <p className="record-context">
           {formatContextTime(context.scheduledAt)} · {context.title}
@@ -446,8 +522,128 @@ export function RecordSheet({
 
       {mode === 'meal' ? (
         <>
+          {pendingMedia && (
+            <div className="record-preview" ref={previewRef}>
+              {pendingMedia.kind === 'image' ? (
+                <img className="record-preview__media" src={previewSrc ?? undefined} alt="已选好的照片" />
+              ) : videoBroken ? (
+                <div className="record-preview__video-fallback">
+                  <span className="record-preview__emoji" aria-hidden="true">🎬</span>
+                  <div className="record-preview__fallback-text">
+                    <strong>视频已选好（{formatBytes(pendingMedia.file.size)}）</strong>
+                    <span className="muted">
+                      这台设备无法预览这种视频格式；保存后会自动转成文字，也会转成可播放的通用格式。
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <video
+                  className="record-preview__media"
+                  src={previewSrc ?? undefined}
+                  controls
+                  playsInline
+                  muted
+                  preload="metadata"
+                  onLoadedMetadata={() => setVideoBroken(false)}
+                  onError={() => setVideoBroken(true)}
+                />
+              )}
+              <div className="record-preview__meta">
+                <span>
+                  {pendingMedia.kind === 'image'
+                    ? `已选好这张照片（${formatBytes(pendingMedia.file.size)}）`
+                    : `已选好这段视频（${formatBytes(pendingMedia.file.size)}）`}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-inline"
+                  onClick={() => {
+                    setPendingMedia(null);
+                    setMediaState(null);
+                  }}
+                >
+                  删除重选
+                </button>
+              </div>
+            </div>
+          )}
+          {!pendingMedia && savedVideo && (
+            <div className="record-preview record-preview--saved">
+              {savedVideo.state === 'ready' ? (
+                <>
+                  <video
+                    className="record-preview__media"
+                    controls
+                    playsInline
+                    muted
+                    preload="metadata"
+                    src={
+                      savedVideo.hasPlayback
+                        ? `/zhiban/h5/media/${savedVideo.mediaId}?playback=1`
+                        : `/zhiban/h5/media/${savedVideo.mediaId}`
+                    }
+                    poster={
+                      savedVideo.hasPoster
+                        ? `/zhiban/h5/media/${savedVideo.mediaId}?poster=1`
+                        : undefined
+                    }
+                  />
+                  <div className="record-preview__meta">
+                    <span>视频已转好，可以回放</span>
+                  </div>
+                </>
+              ) : savedVideo.state === 'processing' ? (
+                <div className="record-preview__video-fallback">
+                  <span className="record-preview__emoji" aria-hidden="true">🎬</span>
+                  <div className="record-preview__fallback-text">
+                    <strong>视频已保存（{formatBytes(savedVideo.bytes)}）</strong>
+                    <span className="muted">正在把视频转成通用格式，稍等几秒…</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="record-preview__video-fallback">
+                  <span className="record-preview__emoji" aria-hidden="true">🎬</span>
+                  <div className="record-preview__fallback-text">
+                    <strong>视频已保存（{formatBytes(savedVideo.bytes)}）</strong>
+                    <span className="muted">
+                      暂时没能生成可播放版本，稍后回记录里还能看到原视频与转写。
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {stagedAudio && (
+            <div className="audio-card record-preview">
+              <audio controls src={audioUrl ?? undefined} />
+              <div className="audio-card__meta">
+                <span>已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-inline"
+                  onClick={() => {
+                    setStagedAudio(null);
+                    setPreferTranscript(false);
+                    setMediaState(null);
+                  }}
+                >
+                  删除重录
+                </button>
+              </div>
+              <button
+                type="button"
+                className={`btn btn-inline ${preferTranscript ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setPreferTranscript((value) => !value)}
+              >
+                {preferTranscript ? '保存后转成文字 ✓' : '转成文字'}
+              </button>
+              {preferTranscript && (
+                <p className="audio-card__note">保存后会显示成文字，语音也会作为记录留存。</p>
+              )}
+            </div>
+          )}
 
-          <div className="sheet__row">
+          <div className="sheet__row meal-type-row">
             {(Object.keys(MEAL_LABELS) as MealType[]).map((key) => (
               <button
                 key={key}
@@ -503,7 +699,7 @@ export function RecordSheet({
             <label htmlFor="foods">今天吃了什么</label>
             <textarea
               id="foods"
-              rows={3}
+              rows={2}
               value={foodText}
               onChange={(event) => setFoodText(event.target.value)}
               placeholder="比如：清蒸鲈鱼、米饭和清炒菠菜"
@@ -514,7 +710,7 @@ export function RecordSheet({
           </p>
 
           <div className="capture-card">
-            <p className="capture-card__hint">选一个就行：拍张照、从相册选一张、录段视频，或者直接说一句。</p>
+            <p className="capture-card__hint">选一个就行：拍张照、从相册选一张，或者直接说一句。</p>
             <div className="capture-grid">
               <button type="button" className="capture-tile" onClick={() => photoInputRef.current?.click()}>
                 <span className="capture-tile__emoji" aria-hidden="true">📷</span>
@@ -539,87 +735,20 @@ export function RecordSheet({
                 </button>
               )}
             </div>
-            {pendingMedia && (
-                <div className="capture-card__preview">
-                  {pendingMedia.kind === 'image' ? (
-                    <img src={previewSrc ?? undefined} alt="已选好的照片" />
-                  ) : videoBroken ? (
-                    <div className="capture-card__video-fallback">
-                      <span className="capture-card__video-emoji" aria-hidden="true">🎬</span>
-                      <strong>视频已选好（{formatBytes(pendingMedia.file.size)}）</strong>
-                      <span className="muted">
-                        这台设备无法预览这种视频格式；保存后会自动转成文字，视频也会留在后台。
-                      </span>
-                    </div>
-                  ) : (
-                    <video
-                      src={previewSrc ?? undefined}
-                      controls
-                      playsInline
-                      muted
-                      onLoadedMetadata={() => setVideoBroken(false)}
-                      onError={() => setVideoBroken(true)}
-                    />
-                  )}
-                  <div className="capture-card__preview-meta">
-                    <span>
-                      {pendingMedia.kind === 'image'
-                        ? `已选好这张照片（${formatBytes(pendingMedia.file.size)}）`
-                        : `已选好这段视频（${formatBytes(pendingMedia.file.size)}）`}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-inline"
-                      onClick={() => {
-                        setPendingMedia(null);
-                        setMediaState(null);
-                      }}
-                    >
-                      删除重选
-                    </button>
-                  </div>
-                </div>
-              )}
-              {stagedAudio && (
-                <div className="audio-card">
-                  <audio controls src={audioUrl ?? undefined} />
-                  <div className="audio-card__meta">
-                    <span>已录好 {Math.round(stagedAudio.durationMs / 1000)} 秒</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-inline"
-                      onClick={() => {
-                        setStagedAudio(null);
-                        setPreferTranscript(false);
-                        setMediaState(null);
-                      }}
-                    >
-                      删除重录
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn-inline ${preferTranscript ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setPreferTranscript((value) => !value)}
-                  >
-                    {preferTranscript ? '保存后转成文字 ✓' : '转成文字'}
-                  </button>
-                  {preferTranscript && (
-                    <p className="audio-card__note">保存后会显示成文字，语音也会作为记录留存。</p>
-                  )}
-                </div>
-              )}
           </div>
 
-          <div className="field">
-            <label htmlFor="meal-notes">感受（可选）</label>
-            <input
-              id="meal-notes"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              placeholder="吃得怎么样"
-            />
-          </div>
+          <details className="record-more">
+            <summary>加一句感受（可选）</summary>
+            <div className="field">
+              <label htmlFor="meal-notes">感受（可选）</label>
+              <input
+                id="meal-notes"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="吃得怎么样"
+              />
+            </div>
+          </details>
           {transcript && transcript !== foodText && (
             <div className="sheet__transcript">
               <p className="muted">你说的：{transcript}</p>
@@ -719,9 +848,6 @@ export function RecordSheet({
         )}
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
           {busy ? '正在保存…' : recordId ? '更新这一餐' : '保存'}
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          关闭
         </button>
       </div>
     </Sheet>
