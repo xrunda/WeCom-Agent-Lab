@@ -2346,11 +2346,6 @@ dialog:modal {
   flex-direction: column;
   gap: 8px;
   margin: 8px 0;
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding: 8px 0 4px;
 }
 
 .sheet__row {
@@ -3261,7 +3256,7 @@ dialog:modal {
 
 .record-preview__media {
   width: 100%;
-  max-height: 200px;
+  max-height: 180px;
   object-fit: cover;
   border-radius: 12px;
   background: #0b1210;
@@ -3271,8 +3266,8 @@ dialog:modal {
 .record-preview__video-fallback {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 12px;
+  gap: 10px;
+  padding: 10px 12px;
   border-radius: 12px;
   background: #fff;
   border: 1px dashed rgba(30, 60, 40, 0.2);

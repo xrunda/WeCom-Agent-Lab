@@ -710,7 +710,9 @@ export function RecordSheet({
           </p>
 
           <div className="capture-card">
-            <p className="capture-card__hint">选一个就行：拍张照、从相册选一张，或者直接说一句。</p>
+            {!pendingMedia && !savedVideo && (
+              <p className="capture-card__hint">选一个就行：拍张照、从相册选一张，或者直接说一句。</p>
+            )}
             <div className="capture-grid">
               <button type="button" className="capture-tile" onClick={() => photoInputRef.current?.click()}>
                 <span className="capture-tile__emoji" aria-hidden="true">📷</span>
